@@ -374,7 +374,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
             <span style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
               Focus Time
             </span>
-            <IconClock size={16} color="var(--lime-primary)" />
+            <IconClock size={16} color="var(--accent-text)" />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
             <span style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>
@@ -414,7 +414,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
             <span style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
               Task Completion
             </span>
-            <IconCheckCircle size={16} color="var(--lime-primary)" />
+            <IconCheckCircle size={16} color="var(--accent-text)" />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
             <span style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>
@@ -453,7 +453,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
             <span style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-tertiary)' }}>
               Daily Score
             </span>
-            <IconAward size={16} color={metrics.isQualifyingDay ? 'var(--lime-primary)' : 'var(--text-tertiary)'} />
+            <IconAward size={16} color={metrics.isQualifyingDay ? 'var(--accent-text)' : 'var(--text-tertiary)'} />
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px' }}>
             <span style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--text-main)', fontFamily: 'var(--font-mono)' }}>
@@ -463,7 +463,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
               style={{
                 fontSize: '0.78rem',
                 fontWeight: 700,
-                color: metrics.isQualifyingDay ? 'var(--lime-primary)' : 'var(--text-tertiary)'
+                color: metrics.isQualifyingDay ? 'var(--accent-text)' : 'var(--text-tertiary)'
               }}
             >
               {metrics.isQualifyingDay ? 'Qualifying (≥70%)' : 'In Progress'}
@@ -533,7 +533,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
               style={{
                 background: 'var(--bg-surface-elevated)',
                 border: '1px solid var(--border-medium)',
-                color: copiedChecklist ? 'var(--lime-primary)' : 'var(--text-secondary)',
+                color: copiedChecklist ? 'var(--accent-text)' : 'var(--text-secondary)',
                 fontWeight: 700,
                 fontSize: '0.8rem',
                 borderRadius: 'var(--radius-pill)',
@@ -726,7 +726,7 @@ export const TodayDashboard: React.FC<TodayDashboardProps> = ({
                             fontSize: '0.82rem',
                             fontFamily: 'var(--font-mono)',
                             fontWeight: 700,
-                            color: targetReached ? 'var(--lime-primary)' : 'var(--text-secondary)'
+                            color: targetReached ? 'var(--accent-text)' : 'var(--text-secondary)'
                           }}
                         >
                           {item.actualMinutes} / {item.effectiveMinMinutes}m

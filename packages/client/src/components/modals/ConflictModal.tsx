@@ -1,5 +1,6 @@
 import React from 'react';
 import { SyncConflict, Item, mergeConflictingNotes } from '@smartnotes/shared';
+import { formatShortDateTime } from '../../utils/dateFormat';
 import { IconConflict, IconClose } from '../icons/Icons';
 
 export interface ConflictModalProps {
@@ -40,80 +41,101 @@ export const ConflictModal: React.FC<ConflictModalProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(18, 36, 26, 0.75)',
+        background: 'var(--bg-backdrop)',
         backdropFilter: 'blur(6px)',
-        zIndex: 2500,
+        zIndex: 2600,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '16px'
       }}
+      onClick={onDismiss}
     >
-      <div
-        className="modal-card"
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="conflict-modal-title"
+        className="modal-card modal-shadow"
         style={{
           background: 'var(--bg-surface)',
-          border: '1px solid var(--border-medium)',
+          border: '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-card)',
           width: '100%',
-          maxWidth: '680px',
-          maxHeight: '85vh',
+          maxWidth: '720px',
+          maxHeight: '90vh',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: 'var(--shadow-lg)',
           overflow: 'hidden'
         }}
+        onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ color: 'var(--warning)', display: 'flex' }}>
-              <IconConflict size={20} />
-            </span>
+        <header style={{ padding: '16px 22px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--warning-bg)',
+                color: 'var(--warning-text)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <IconConflict size={19} />
+            </div>
             <div>
-              <h3 style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)' }}>Sync Conflict Detected</h3>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-                "{clientItem.title}" was modified on another device while offline.
+              <h2 id="conflict-modal-title" style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                Resolve Sync Conflict — "{clientItem.title || 'Untitled Note'}"
+              </h2>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
+                Edited offline on two devices before synchronizing.
               </p>
             </div>
           </div>
-          <button type="button" className="btn btn-icon btn-sm" onClick={onDismiss}>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onDismiss} aria-label="Close">
             <IconClose size={16} />
           </button>
-        </div>
+        </header>
 
         {/* Diff Comparison Body */}
         <div style={{ padding: '18px 22px', overflowY: 'auto', flex: 1 }}>
-          <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginBottom: '14px', lineHeight: 1.5 }}>
-            To prevent any accidental data loss, Smart Notes preserves both versions until you choose how to proceed.
-          </p>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px' }}>
-            {/* Local Device Version */}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '14px' }}>
+            {/* Local Version */}
             <div
               style={{
                 background: 'var(--bg-surface-elevated)',
-                border: '1px solid var(--border-medium)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '14px'
+                border: '1px solid var(--accent-soft-border)',
+                borderRadius: 'var(--radius-card)',
+                padding: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--lime-primary)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--accent-text)' }}>
                   This Device (Local)
                 </span>
-                <span className="badge badge-lime">v{clientItem.version}</span>
+                <span className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                  v{clientItem.version} · {formatShortDateTime(clientItem.updatedAt)}
+                </span>
               </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginBottom: '8px' }}>
-                Edited: {new Date(clientItem.updatedAt).toLocaleTimeString()}
-              </div>
-              <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                {clientItem.title}
+              <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                {clientItem.title || 'Untitled Note'}
               </div>
               <div
                 style={{
-                  fontSize: '0.78rem',
-                  color: 'var(--text-secondary)',
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-code)',
+                  border: '1px solid var(--border-subtle)',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.76rem',
+                  color: 'var(--text-main)',
                   maxHeight: '160px',
                   overflowY: 'auto',
                   lineHeight: 1.5
@@ -126,27 +148,34 @@ export const ConflictModal: React.FC<ConflictModalProps> = ({
             <div
               style={{
                 background: 'var(--bg-surface-elevated)',
-                border: '1px solid var(--border-medium)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '14px'
+                border: '1px solid var(--border-subtle)',
+                borderRadius: 'var(--radius-card)',
+                padding: '14px',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '8px'
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--info)' }}>
-                  Cloud / Remote Device
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--info)' }}>
+                  Cloud Version
                 </span>
-                <span className="badge">v{serverItem.version}</span>
+                <span className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                  v{serverItem.version} · {formatShortDateTime(serverItem.updatedAt)}
+                </span>
               </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginBottom: '8px' }}>
-                Edited: {new Date(serverItem.updatedAt).toLocaleTimeString()}
-              </div>
-              <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-main)', marginBottom: '6px' }}>
-                {serverItem.title}
+              <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                {serverItem.title || 'Untitled Note'}
               </div>
               <div
                 style={{
-                  fontSize: '0.78rem',
-                  color: 'var(--text-secondary)',
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-code)',
+                  border: '1px solid var(--border-subtle)',
+                  fontFamily: 'var(--font-mono)',
+                  fontSize: '0.76rem',
+                  color: 'var(--text-main)',
                   maxHeight: '160px',
                   overflowY: 'auto',
                   lineHeight: 1.5
@@ -158,29 +187,30 @@ export const ConflictModal: React.FC<ConflictModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div
+        <footer
           style={{
-            padding: '14px 22px',
+            padding: '12px 22px',
             borderTop: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'flex-end',
             gap: '8px',
-            background: 'var(--bg-surface-subtle)'
+            flexWrap: 'wrap',
+            background: 'var(--bg-surface)',
+            flexShrink: 0
           }}
         >
-          <button type="button" className="btn btn-sm" onClick={handleKeepClient}>
-            Keep This Device
+          <button type="button" className="btn btn-sm" onClick={handleKeepClient} style={{ minHeight: '36px', padding: '0 14px' }}>
+            Keep Local
           </button>
-          <button type="button" className="btn btn-sm" onClick={handleKeepServer}>
-            Keep Cloud Version
+          <button type="button" className="btn btn-sm" onClick={handleKeepServer} style={{ minHeight: '36px', padding: '0 14px' }}>
+            Keep Cloud
           </button>
-          <button type="button" className="btn btn-sm btn-primary" onClick={handleMergeBoth}>
-            Merge Both (Combined Note)
+          <button type="button" className="btn btn-primary btn-sm" onClick={handleMergeBoth} style={{ minHeight: '36px', padding: '0 18px' }}>
+            Merge Both
           </button>
-        </div>
-      </div>
+        </footer>
+      </section>
     </div>
   );
 };
-

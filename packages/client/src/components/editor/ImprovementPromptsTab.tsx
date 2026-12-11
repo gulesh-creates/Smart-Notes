@@ -1,6 +1,17 @@
 import React, { useState } from 'react';
 import { Item, NoteBlock } from '@smartnotes/shared';
-import { IconChecklist, IconCheck, IconTrash, IconEdit, IconCopy } from '../icons/Icons';
+import { formatShortDateTime } from '../../utils/dateFormat';
+import {
+  IconCheck,
+  IconTrash,
+  IconEdit,
+  IconCopy,
+  IconSparkles,
+  IconBug,
+  IconCpu,
+  IconLayoutGrid,
+  IconPlus
+} from '../icons/Icons';
 
 export interface ImprovementPromptsTabProps {
   note: Item;
@@ -10,12 +21,61 @@ export interface ImprovementPromptsTabProps {
 
 export type ImprovementCategory = 'prompt' | 'bug' | 'feature' | 'improvement';
 
-const CATEGORIES: { id: ImprovementCategory; label: string; icon: string; color: string; bg: string }[] = [
-  { id: 'prompt', label: '⚡ Antigravity Prompt', icon: '⚡', color: 'var(--lime-primary, #b9f32a)', bg: 'rgba(185, 243, 42, 0.12)' },
-  { id: 'bug', label: '🐛 Bug / Error', icon: '🐛', color: '#f87171', bg: 'rgba(248, 113, 113, 0.12)' },
-  { id: 'feature', label: '🚀 Feature Request', icon: '🚀', color: '#38bdf8', bg: 'rgba(56, 189, 248, 0.12)' },
-  { id: 'improvement', label: '🔧 UI / Improvement', icon: '🔧', color: '#c084fc', bg: 'rgba(192, 132, 252, 0.12)' }
+const CATEGORIES: {
+  id: ImprovementCategory;
+  label: string;
+  shortLabel: string;
+  textColor: string;
+  bgColor: string;
+  borderColor: string;
+}[] = [
+  {
+    id: 'prompt',
+    label: 'Antigravity Prompt',
+    shortLabel: 'Prompt',
+    textColor: 'var(--accent-text)',
+    bgColor: 'var(--accent-soft-bg)',
+    borderColor: 'var(--accent-soft-border)'
+  },
+  {
+    id: 'bug',
+    label: 'Bug / Error',
+    shortLabel: 'Bug',
+    textColor: 'var(--danger-text)',
+    bgColor: 'var(--danger-bg)',
+    borderColor: 'var(--danger-border)'
+  },
+  {
+    id: 'feature',
+    label: 'Feature Request',
+    shortLabel: 'Feature',
+    textColor: '#3B82F6',
+    bgColor: 'rgba(59, 130, 246, 0.14)',
+    borderColor: 'rgba(59, 130, 246, 0.32)'
+  },
+  {
+    id: 'improvement',
+    label: 'UI Improvement',
+    shortLabel: 'UI',
+    textColor: '#8B5CF6',
+    bgColor: 'rgba(139, 92, 246, 0.14)',
+    borderColor: 'rgba(139, 92, 246, 0.32)'
+  }
 ];
+
+const renderCategoryIcon = (category: ImprovementCategory, size = 12) => {
+  switch (category) {
+    case 'bug':
+      return <IconBug size={size} />;
+    case 'feature':
+      return <IconCpu size={size} />;
+    case 'improvement':
+      return <IconLayoutGrid size={size} />;
+    case 'prompt':
+    default:
+      return <IconSparkles size={size} />;
+  }
+};
 
 export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
   note,
@@ -24,7 +84,6 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
 }) => {
   const blocks: NoteBlock[] = Array.isArray(note.blocks) ? note.blocks : [];
 
-  // Form states
   const [newTitle, setNewTitle] = useState('');
   const [newPrompt, setNewPrompt] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ImprovementCategory>('prompt');
@@ -33,10 +92,7 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
   const [editPrompt, setEditPrompt] = useState('');
   const [editTitle, setEditTitle] = useState('');
 
-  // Extract improvement blocks (type === 'task_item')
   const improvementBlocks = blocks.filter(b => b.type === 'task_item');
-
-  // Separate active (unchecked) and completed (checked)
   const activeItems = improvementBlocks.filter(b => !b.checked);
   const completedItems = improvementBlocks.filter(b => Boolean(b.checked));
 
@@ -64,7 +120,6 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
       }
     };
 
-    // Prepend to active items so newest is on top of uncompleted items
     const nonTaskBlocks = blocks.filter(b => b.type !== 'task_item');
     const updatedTasks = [newBlock, ...improvementBlocks];
     saveBlocks([...nonTaskBlocks, ...updatedTasks]);
@@ -102,7 +157,7 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
     try {
       await navigator.clipboard.writeText(text);
       setCopiedId(id);
-      setTimeout(() => setCopiedId(null), 2200);
+      setTimeout(() => setCopiedId(null), 2000);
     } catch (err) {
       console.warn('Clipboard copy failed:', err);
     }
@@ -142,55 +197,53 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
     const isEditing = editingId === item.id;
 
     return (
-      <div
+      <article
         key={item.id}
-        className="improvement-card"
         style={{
-          background: isCompleted ? 'var(--bg-surface-subtle)' : 'var(--bg-surface-elevated)',
-          border: isCompleted ? '1px dashed var(--border-subtle)' : '1.5px solid var(--border-medium)',
-          borderRadius: 'var(--radius-card, 12px)',
-          padding: isMobile ? '12px' : '16px',
-          opacity: isCompleted ? 0.6 : 1,
-          transition: 'all 0.25s ease',
+          background: isCompleted ? 'var(--bg-canvas)' : 'var(--bg-surface-elevated)',
+          border: isCompleted ? '1px dashed var(--border-subtle)' : '1px solid var(--border-subtle)',
+          borderRadius: 'var(--radius-card)',
+          padding: isMobile ? '14px' : '16px',
+          opacity: isCompleted ? 0.65 : 1,
+          transition: 'opacity var(--transition-normal), border-color var(--transition-fast)',
           display: 'flex',
           flexDirection: 'column',
-          gap: '10px',
-          boxShadow: isCompleted ? 'none' : 'var(--shadow-sm, 0 2px 8px rgba(0,0,0,0.1))'
+          gap: '12px'
         }}
       >
-        {/* Card Header: Checkbox + Title + Category + Actions */}
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
-            {/* Checkbox */}
+        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px', flex: 1, minWidth: 0 }}>
             <button
               type="button"
               onClick={() => handleToggleCheck(item.id)}
               style={{
-                width: '24px',
-                height: '24px',
+                marginTop: '2px',
+                width: '20px',
+                height: '20px',
                 borderRadius: '6px',
-                border: isCompleted ? '2px solid var(--text-tertiary)' : '2px solid var(--lime-primary)',
-                background: isCompleted ? 'var(--border-medium)' : 'transparent',
+                border: isCompleted ? '1px solid var(--lime-primary)' : '1.5px solid var(--border-medium)',
+                background: isCompleted ? 'var(--lime-primary)' : 'var(--bg-surface)',
+                color: 'var(--text-on-lime)',
                 cursor: 'pointer',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 flexShrink: 0,
-                transition: 'all 0.15s ease'
+                transition: 'all var(--transition-fast)'
               }}
-              title={isCompleted ? 'Mark as Uncompleted (Move to Top)' : 'Mark as Completed (Move to Bottom)'}
+              title={isCompleted ? 'Restore to Pending' : 'Mark Completed'}
+              aria-label={isCompleted ? 'Mark incomplete' : 'Mark complete'}
             >
-              {isCompleted && <IconCheck size={14} color="var(--text-main)" strokeWidth={3} />}
+              {isCompleted && <IconCheck size={13} strokeWidth={2.5} />}
             </button>
 
-            {/* Title & Category Badge */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', minWidth: 0 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 <span
                   style={{
-                    fontSize: '0.94rem',
-                    fontWeight: 700,
-                    color: isCompleted ? 'var(--text-tertiary)' : 'var(--text-main)',
+                    fontSize: '0.9rem',
+                    fontWeight: 600,
+                    color: isCompleted ? 'var(--text-secondary)' : 'var(--text-main)',
                     textDecoration: isCompleted ? 'line-through' : 'none',
                     wordBreak: 'break-word'
                   }}
@@ -200,118 +253,95 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
 
                 <span
                   style={{
-                    fontSize: '0.68rem',
-                    fontWeight: 700,
+                    fontSize: '0.6875rem',
+                    fontWeight: 600,
                     padding: '2px 8px',
-                    borderRadius: 'var(--radius-pill, 12px)',
-                    color: catObj.color,
-                    background: catObj.bg,
+                    borderRadius: 'var(--radius-pill)',
+                    color: catObj.textColor,
+                    background: catObj.bgColor,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: '4px',
                     flexShrink: 0
                   }}
                 >
-                  {catObj.icon} {catObj.label.split(' ')[1] || catObj.label}
+                  {renderCategoryIcon(categoryId, 11)}
+                  <span>{catObj.label}</span>
                 </span>
               </div>
 
               {createdAt && (
-                <span style={{ fontSize: '0.68rem', color: 'var(--text-tertiary)' }}>
-                  {new Date(createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}
+                <span className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.6875rem', color: 'var(--text-secondary)' }}>
+                  {formatShortDateTime(createdAt)}
                 </span>
               )}
             </div>
           </div>
 
-          {/* Quick Actions: Copy, Edit, Delete */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
-            <button
-              type="button"
-              className="btn btn-sm"
-              onClick={() => handleCopyPrompt(item.id, item.content)}
-              style={{
-                height: '30px',
-                padding: '0 10px',
-                fontSize: '0.74rem',
-                fontWeight: 700,
-                background: isCopied ? 'var(--lime-primary)' : 'var(--bg-surface)',
-                color: isCopied ? '#000000' : 'var(--lime-primary)',
-                border: isCopied ? '1px solid var(--lime-primary)' : '1px solid rgba(185, 243, 42, 0.3)',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '5px',
-                borderRadius: '6px',
-                transition: 'all 0.15s ease'
-              }}
-              title="Copy prompt text to clipboard"
-            >
-              {isCopied ? (
-                <>
-                  <IconCheck size={13} strokeWidth={3} /> Copied!
-                </>
-              ) : (
-                <>
-                  <IconCopy size={13} /> Copy Prompt
-                </>
-              )}
-            </button>
+          {!isCompleted && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => handleCopyPrompt(item.id, item.content)}
+                style={{
+                  height: '30px',
+                  padding: '0 12px',
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  background: isCopied ? 'var(--lime-primary)' : 'var(--bg-surface)',
+                  color: isCopied ? 'var(--text-on-lime)' : 'var(--text-main)',
+                  border: isCopied ? '1px solid rgba(16, 28, 19, 0.2)' : '1px solid var(--border-subtle)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '5px'
+                }}
+                title="Copy prompt text to clipboard"
+              >
+                {isCopied ? <IconCheck size={12} /> : <IconCopy size={12} />}
+                <span>{isCopied ? 'Copied!' : 'Copy Prompt'}</span>
+              </button>
 
-            <button
-              type="button"
-              className="btn btn-icon btn-sm"
-              onClick={() => handleStartEdit(item)}
-              title="Edit Prompt"
-              style={{ width: '28px', height: '28px', color: 'var(--text-secondary)' }}
-            >
-              <IconEdit size={13} />
-            </button>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-sm"
+                onClick={() => handleStartEdit(item)}
+                title="Edit Prompt"
+                aria-label="Edit prompt"
+              >
+                <IconEdit size={13} />
+              </button>
 
-            <button
-              type="button"
-              className="btn btn-icon btn-sm"
-              onClick={() => handleDeleteItem(item.id)}
-              title="Delete Prompt"
-              style={{ width: '28px', height: '28px', color: 'var(--danger, #ef4444)' }}
-            >
-              <IconTrash size={13} />
-            </button>
-          </div>
+              <button
+                type="button"
+                className="btn btn-ghost btn-icon btn-sm"
+                onClick={() => handleDeleteItem(item.id)}
+                title="Delete Prompt"
+                aria-label="Delete prompt"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                <IconTrash size={13} />
+              </button>
+            </div>
+          )}
         </div>
 
-        {/* Prompt Content Box (ChatGPT / Antigravity styled box) */}
+        {/* Monospace Terminal-Styled Prompt Box */}
         {isEditing ? (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '6px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             <input
               type="text"
+              className="input"
               value={editTitle}
               onChange={(e) => setEditTitle(e.target.value)}
               placeholder="Improvement title..."
-              style={{
-                padding: '8px 12px',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-medium)',
-                borderRadius: '6px',
-                color: 'var(--text-main)',
-                fontSize: '0.86rem',
-                outline: 'none'
-              }}
             />
             <textarea
+              className="input"
               value={editPrompt}
               onChange={(e) => setEditPrompt(e.target.value)}
               rows={4}
-              style={{
-                padding: '10px 12px',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-medium)',
-                borderRadius: '6px',
-                color: 'var(--text-main)',
-                fontSize: '0.84rem',
-                fontFamily: 'Consolas, Monaco, monospace',
-                outline: 'none',
-                resize: 'vertical'
-              }}
+              style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem', resize: 'vertical' }}
             />
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
               <button type="button" className="btn btn-sm" onClick={() => setEditingId(null)}>
@@ -325,17 +355,17 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
         ) : (
           <div
             style={{
-              background: 'var(--bg-canvas, #0f1712)',
-              border: '1px solid var(--border-subtle, rgba(255,255,255,0.08))',
-              borderRadius: '8px',
+              background: isCompleted ? 'var(--bg-surface)' : 'var(--bg-code)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-md)',
               padding: '12px 14px',
-              color: isCompleted ? 'var(--text-tertiary)' : 'var(--text-main)',
-              fontFamily: 'Consolas, Monaco, "Courier New", monospace',
-              fontSize: '0.82rem',
-              lineHeight: 1.55,
+              color: isCompleted ? 'var(--text-secondary)' : 'var(--text-main)',
+              fontFamily: 'var(--font-mono)',
+              fontSize: '0.8125rem',
+              lineHeight: 1.6,
               whiteSpace: 'pre-wrap',
               wordBreak: 'break-word',
-              maxHeight: '300px',
+              maxHeight: '280px',
               overflowY: 'auto',
               textDecoration: isCompleted ? 'line-through' : 'none'
             }}
@@ -343,13 +373,13 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
             {item.content}
           </div>
         )}
-      </div>
+      </article>
     );
   };
 
   return (
-    <div className="improvement-prompts-container" style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
-      {/* Header Banner & Stats */}
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+      {/* Summary Strip */}
       <div
         style={{
           display: 'flex',
@@ -357,71 +387,34 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
           justifyContent: 'space-between',
           flexWrap: 'wrap',
           gap: '12px',
-          padding: '16px 20px',
-          background: 'var(--bg-surface-elevated)',
-          border: '1px solid var(--border-subtle)',
-          borderRadius: 'var(--radius-card, 12px)'
+          paddingTop: '6px'
         }}
       >
-        <div>
-          <h3 style={{ margin: 0, fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span>⚡</span> Project Improvements & AI Prompts
-          </h3>
-          <p style={{ margin: '3px 0 0 0', fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
-            Write errors & prompt requirements for Antigravity. Check off items to move them to completed.
-          </p>
-        </div>
+        <h2 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)' }}>
+          Project Improvements & Prompts
+        </h2>
 
-        {/* Counter Pills */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <span
-            className="badge"
-            style={{
-              background: 'var(--lime-primary)',
-              color: '#000000',
-              fontWeight: 800,
-              padding: '4px 10px',
-              fontSize: '0.74rem'
-            }}
-          >
-            {activeItems.length} Pending
-          </span>
-          <span
-            className="badge"
-            style={{
-              background: 'var(--bg-surface-subtle)',
-              color: 'var(--text-secondary)',
-              fontWeight: 600,
-              padding: '4px 10px',
-              fontSize: '0.74rem'
-            }}
-          >
-            {completedItems.length} Completed
-          </span>
+          <span className="badge badge-syncing tabular-nums">{activeItems.length} Pending</span>
+          <span className="badge tabular-nums">{completedItems.length} Completed</span>
         </div>
       </div>
 
-      {/* Form: Add New Improvement Prompt */}
+      {/* Composer Card */}
       <form
         onSubmit={handleAddImprovement}
         style={{
           display: 'flex',
           flexDirection: 'column',
           gap: '12px',
-          padding: isMobile ? '14px' : '20px',
-          background: 'var(--bg-surface)',
-          border: '1.5px solid var(--border-medium)',
-          borderRadius: 'var(--radius-card, 12px)',
-          boxShadow: 'var(--shadow-sm)'
+          padding: isMobile ? '14px' : '18px',
+          background: 'var(--bg-surface-elevated)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: 'var(--radius-card)'
         }}
       >
-        <div style={{ fontSize: '0.86rem', fontWeight: 800, color: 'var(--text-main)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <IconChecklist size={16} color="var(--lime-primary)" />
-          Add New Improvement / Antigravity Prompt
-        </div>
-
-        {/* Category Pills */}
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        {/* Segmented Category Pills */}
+        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
           {CATEGORIES.map(cat => {
             const isSelected = selectedCategory === cat.id;
             return (
@@ -431,94 +424,71 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
                 onClick={() => setSelectedCategory(cat.id)}
                 style={{
                   padding: '5px 12px',
-                  borderRadius: 'var(--radius-pill, 20px)',
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
+                  borderRadius: 'var(--radius-pill)',
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
                   cursor: 'pointer',
-                  border: isSelected ? `1.5px solid ${cat.color}` : '1px solid var(--border-subtle)',
-                  background: isSelected ? cat.bg : 'transparent',
-                  color: isSelected ? cat.color : 'var(--text-secondary)',
-                  display: 'flex',
+                  border: isSelected ? '1px solid transparent' : '1px solid var(--border-subtle)',
+                  background: isSelected
+                    ? cat.id === 'prompt'
+                      ? 'var(--lime-primary)'
+                      : cat.bgColor
+                    : 'var(--bg-surface)',
+                  color: isSelected
+                    ? cat.id === 'prompt'
+                      ? 'var(--text-on-lime)'
+                      : cat.textColor
+                    : cat.textColor,
+                  display: 'inline-flex',
                   alignItems: 'center',
                   gap: '5px',
-                  transition: 'all 0.15s ease'
+                  transition: 'all var(--transition-fast)'
                 }}
               >
-                <span>{cat.icon}</span>
+                {renderCategoryIcon(cat.id, 13)}
                 <span>{cat.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* Title Input */}
         <input
           type="text"
+          className="input"
           value={newTitle}
           onChange={(e) => setNewTitle(e.target.value)}
-          placeholder="Title / Summary (e.g. Fix button click delay in today tab, Add project section...)"
-          style={{
-            padding: '10px 14px',
-            background: 'var(--bg-surface-elevated)',
-            border: '1.5px solid var(--border-medium)',
-            borderRadius: 'var(--radius-sm, 8px)',
-            color: 'var(--text-main)',
-            fontSize: '0.88rem',
-            outline: 'none',
-            boxSizing: 'border-box'
-          }}
+          placeholder="Summary title (e.g. Fix offline PDF ink alignment on zoom)..."
+          style={{ background: 'var(--bg-surface)' }}
         />
 
-        {/* Prompt Textarea */}
         <textarea
+          className="input"
           value={newPrompt}
           onChange={(e) => setNewPrompt(e.target.value)}
-          placeholder="Write your prompt for Antigravity or error explanation here... (Directly copyable with 1 click)"
-          rows={4}
+          placeholder="Write the exact AI prompt, stack trace, or implementation spec..."
+          rows={3}
           style={{
-            padding: '12px 14px',
-            background: 'var(--bg-canvas, #0f1712)',
-            border: '1.5px solid var(--border-medium)',
-            borderRadius: 'var(--radius-sm, 8px)',
-            color: 'var(--text-main)',
-            fontSize: '0.84rem',
-            fontFamily: 'Consolas, Monaco, "Courier New", monospace',
-            lineHeight: 1.5,
-            outline: 'none',
-            resize: 'vertical',
-            boxSizing: 'border-box'
+            background: 'var(--bg-code)',
+            fontFamily: 'var(--font-mono)',
+            fontSize: '0.82rem',
+            lineHeight: 1.55,
+            resize: 'vertical'
           }}
         />
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-          <button
-            type="submit"
-            className="btn btn-primary btn-sm"
-            style={{
-              padding: '8px 20px',
-              fontWeight: 800,
-              fontSize: '0.84rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px'
-            }}
-          >
-            <span>+</span> Add Improvement Prompt
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+            Stored locally & synced inside note metadata
+          </span>
+          <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '7px 16px', fontWeight: 700 }}>
+            <IconPlus size={14} />
+            Add Prompt
           </button>
         </div>
       </form>
 
-      {/* SECTION 1: Active / Pending Improvements (TOP) */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--lime-primary)', letterSpacing: '0.04em' }}>
-            ⚡ Active Improvements ({activeItems.length})
-          </span>
-          <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-            Unchecked items stay at top
-          </span>
-        </div>
-
+      {/* Active Improvements Section */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
         {activeItems.map(item => renderImprovementCard(item, false))}
 
         {activeItems.length === 0 && (
@@ -527,27 +497,25 @@ export const ImprovementPromptsTab: React.FC<ImprovementPromptsTabProps> = ({
               padding: '28px 16px',
               textAlign: 'center',
               background: 'var(--bg-surface-elevated)',
-              borderRadius: 'var(--radius-card, 12px)',
-              border: '1px dashed var(--border-subtle)',
-              color: 'var(--text-tertiary)',
+              borderRadius: 'var(--radius-card)',
+              border: '1px dashed var(--border-medium)',
+              color: 'var(--text-secondary)',
               fontSize: '0.84rem'
             }}
           >
-            🎉 All active improvements are completed! Add a new prompt above to track next goals.
+            All active prompts are completed. Add a new prompt above to track upcoming work.
           </div>
         )}
       </div>
 
-      {/* SECTION 2: Completed / Resolved Improvements (BOTTOM) */}
+      {/* Completed Improvements Section */}
       {completedItems.length > 0 && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '10px' }}>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border-subtle)', paddingTop: '16px' }}>
-            <span style={{ fontSize: '0.78rem', fontWeight: 800, textTransform: 'uppercase', color: 'var(--text-tertiary)', letterSpacing: '0.04em' }}>
-              ✓ Completed Improvements ({completedItems.length})
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', paddingTop: '6px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <span style={{ fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)', flexShrink: 0 }}>
+              Completed ({completedItems.length})
             </span>
-            <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-              Faded & moved to bottom
-            </span>
+            <div style={{ height: '1px', flex: 1, background: 'var(--border-subtle)' }} />
           </div>
 
           {completedItems.map(item => renderImprovementCard(item, true))}

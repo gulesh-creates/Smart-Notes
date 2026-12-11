@@ -12,9 +12,16 @@ import {
   getDescendantIds
 } from '@smartnotes/shared';
 import {
-  IconSettings, IconPlus, IconFolder, IconNote, IconSync,
-  IconSun, IconMoon, IconCheck, IconBack, IconClose,
-  IconSearch, IconPin, IconTrash, IconUndo, IconConflict, IconMonitor, IconGitHub
+  IconSettings,
+  IconPlus,
+  IconNote,
+  IconSun,
+  IconMoon,
+  IconSearch,
+  IconPanelLeft,
+  IconColumns,
+  IconMaximize,
+  IconPower
 } from './components/icons/Icons';
 import { TreeRail } from './components/navigation/TreeRail';
 import { NoteList } from './components/navigation/NoteList';
@@ -30,6 +37,7 @@ import { FolderModal } from './components/modals/FolderModal';
 import { NoteModal } from './components/modals/NoteModal';
 import { ConfirmDeleteModal } from './components/modals/ConfirmDeleteModal';
 import { ExitConfirmModal } from './components/modals/ExitConfirmModal';
+import { CommandSearchModal } from './components/modals/CommandSearchModal';
 import { WorkspaceWelcome } from './components/workspace/WorkspaceWelcome';
 import { isSampleOrPrototypeItem } from './sampleData';
 import {
@@ -142,7 +150,11 @@ export const App: React.FC = () => {
 
   // Delete Confirmation Modal
   const [isDeleteModalOpen, setIsDeleteModalOpen] = useState<boolean>(false);
+  const [deleteModalMode, setDeleteModalMode] = useState<'trash' | 'permanent' | 'empty-trash'>('trash');
   const [itemToDelete, setItemToDelete] = useState<Item | null>(null);
+
+  // Command Search Palette (Ctrl+K)
+  const [isCommandSearchOpen, setIsCommandSearchOpen] = useState<boolean>(false);
 
   // Exit Confirmation Modal
   const [isExitModalOpen, setIsExitModalOpen] = useState<boolean>(false);
@@ -680,8 +692,8 @@ export const App: React.FC = () => {
     }
   };
 
-  // Note Selection & Editing
-  const selectedNote = items.find(i => i.id === selectedNoteId && !i.isDeleted) || null;
+  // Note Selection & Editing (allow read-only preview when browsing Trash)
+  const selectedNote = items.find(i => i.id === selectedNoteId && (specialFilter === 'trash' || !i.isDeleted)) || null;
 
   const handleUpdateNote = (updated: Partial<Item>) => {
     if (!selectedNoteId) return;
@@ -826,10 +838,15 @@ export const App: React.FC = () => {
       showToast(`Folder "${newFolder.title}" created`);
       if (authToken) triggerSync();
     } else if (folderModalMode === 'edit' && folderToEdit) {
+      const nextParentId =
+        parentId !== undefined && parentId !== folderToEdit.id && !wouldCreateCycle(items, folderToEdit.id, parentId)
+          ? parentId
+          : folderToEdit.parentId;
       const updatedFolder: Item = {
         ...folderToEdit,
         title: title || 'Untitled Folder',
         color: color,
+        parentId: nextParentId,
         version: folderToEdit.version + 1,
         updatedAt: Date.now()
       };
@@ -845,17 +862,140 @@ export const App: React.FC = () => {
     handleOpenCreateFolderModal(parentId);
   };
 
-  // Safe Delete with Confirmation Handlers
+  // Pin / Unpin Note Toggle Handler
+  const handleTogglePin = async (itemId: string) => {
+    const target = items.find(i => i.id === itemId && !i.isDeleted);
+    if (!target) return;
+
+    const updatedItem: Item = {
+      ...target,
+      isPinned: !target.isPinned,
+      version: (target.version || 1) + 1,
+      updatedAt: Date.now()
+    };
+
+    setItems(prev => prev.map(i => (i.id === itemId ? updatedItem : i)));
+    await persistItem(updatedItem, true);
+    showToast(updatedItem.isPinned ? `Pinned "${updatedItem.title || 'Untitled'}"` : 'Unpinned note');
+    if (authToken) triggerSync();
+  };
+
+  // Safe Delete, Permanent Delete & Empty Trash Handlers
   const handleRequestDelete = (itemId: string) => {
     const item = items.find(i => i.id === itemId);
     if (item) {
+      setDeleteModalMode(item.isDeleted ? 'permanent' : 'trash');
       setItemToDelete(item);
       setIsDeleteModalOpen(true);
     }
   };
 
+  const handleRequestPermanentDelete = (itemId: string) => {
+    const item = items.find(i => i.id === itemId);
+    if (item) {
+      setDeleteModalMode('permanent');
+      setItemToDelete(item);
+      setIsDeleteModalOpen(true);
+    }
+  };
+
+  const handleRequestEmptyTrash = () => {
+    setDeleteModalMode('empty-trash');
+    setItemToDelete(null);
+    setIsDeleteModalOpen(true);
+  };
+
+  const handleRestoreItem = async (itemId: string) => {
+    const target = items.find(i => i.id === itemId);
+    if (!target) return;
+
+    const descIds = getDescendantIds(items, itemId);
+    const idsToRestore = new Set([itemId, ...descIds]);
+    const now = Date.now();
+
+    // If top restored item's parent is still deleted, detach it to Root so user sees it immediately
+    const parentItem = target.parentId ? items.find(i => i.id === target.parentId) : null;
+    const detachParent = Boolean(parentItem && parentItem.isDeleted && !idsToRestore.has(parentItem.id));
+
+    idsToRestore.forEach(id => localDeletedItemIdsRef.current.delete(id));
+
+    const updatedList: Item[] = [];
+    setItems(prev =>
+      prev.map(i => {
+        if (!idsToRestore.has(i.id)) return i;
+        const restored: Item = {
+          ...i,
+          isDeleted: false,
+          parentId: i.id === itemId && detachParent ? null : i.parentId,
+          version: (i.version || 1) + 1,
+          updatedAt: now
+        };
+        updatedList.push(restored);
+        localPendingItemsRef.current.set(restored.id, restored);
+        return restored;
+      })
+    );
+
+    for (const restored of updatedList) {
+      await persistItem(restored, true);
+    }
+
+    showToast(`Restored "${target.title || 'Untitled'}"`);
+    if (authToken) triggerSync();
+  };
+
+  const handlePermanentDeleteSingle = async (itemId: string) => {
+    const descIds = getDescendantIds(items, itemId);
+    const allIds = [itemId, ...descIds];
+    allIds.forEach(id => {
+      localPendingItemsRef.current.delete(id);
+      localDeletedItemIdsRef.current.add(id);
+    });
+
+    setItems(prev => prev.filter(i => !allIds.includes(i.id)));
+    if (selectedNoteId && allIds.includes(selectedNoteId)) {
+      setSelectedNoteId(null);
+    }
+
+    for (const id of allIds) {
+      await dbDeleteItem(id);
+      if (currentUser?.id) {
+        await deleteItemInFirestore(currentUser.id, id).catch(() => {});
+      }
+    }
+    showToast('Permanently deleted');
+  };
+
+  const handleEmptyTrash = async () => {
+    const trashed = items.filter(i => i.isDeleted && !isSystemItem(i) && !isSampleOrPrototypeItem(i));
+    const trashedIds = trashed.map(i => i.id);
+    trashedIds.forEach(id => {
+      localPendingItemsRef.current.delete(id);
+      localDeletedItemIdsRef.current.add(id);
+    });
+
+    setItems(prev => prev.filter(i => !trashedIds.includes(i.id)));
+    if (selectedNoteId && trashedIds.includes(selectedNoteId)) {
+      setSelectedNoteId(null);
+    }
+
+    for (const id of trashedIds) {
+      await dbDeleteItem(id);
+      if (currentUser?.id) {
+        await deleteItemInFirestore(currentUser.id, id).catch(() => {});
+      }
+    }
+    showToast(`Emptied Trash (${trashedIds.length} item${trashedIds.length !== 1 ? 's' : ''})`);
+  };
+
   const handleConfirmDelete = async (itemId: string) => {
-    await handleDeleteItem(itemId);
+    if (deleteModalMode === 'empty-trash' || itemId === '__empty_trash__') {
+      await handleEmptyTrash();
+    } else if (deleteModalMode === 'permanent') {
+      await handlePermanentDeleteSingle(itemId);
+    } else {
+      await handleDeleteItem(itemId);
+    }
     setIsDeleteModalOpen(false);
     setItemToDelete(null);
   };
@@ -1102,7 +1242,7 @@ export const App: React.FC = () => {
     let base = items.filter(i => i.kind === 'note' && !isSystemItem(i) && !isSampleOrPrototypeItem(i));
 
     if (specialFilter === 'trash') {
-      return base.filter(i => i.isDeleted);
+      return items.filter(i => i.isDeleted && !isSystemItem(i) && !isSampleOrPrototypeItem(i));
     }
 
     // Active (non-deleted) items
@@ -1156,8 +1296,29 @@ export const App: React.FC = () => {
               ? currentFolder.title
               : 'All Notes';
 
+  // Global Keyboard Shortcuts (Ctrl+K Command Search, Ctrl+N New Note)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setIsCommandSearchOpen(prev => !prev);
+      } else if (mod && e.key.toLowerCase() === 'n') {
+        e.preventDefault();
+        handleOpenCreateNoteModal(selectedFolderId);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedFolderId]);
+
   // Toggle mobile/desktop view
   const isMobile = isMobileScreen || previewMobileMode;
+  const resolvedTheme =
+    theme === 'system'
+      ? (typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      : theme;
+  const trashedItemsCount = items.filter(i => i.isDeleted && !isSystemItem(i) && !isSampleOrPrototypeItem(i)).length;
 
   return (
     <div className="smart-notes-app-root" style={{ width: '100vw', height: '100vh', overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
@@ -1174,16 +1335,15 @@ export const App: React.FC = () => {
             padding: '10px 18px',
             borderRadius: 'var(--radius-pill)',
             boxShadow: 'var(--shadow-float)',
-            fontSize: '0.84rem',
+            fontSize: '0.82rem',
             fontWeight: 600,
             zIndex: 9999,
             display: 'flex',
             alignItems: 'center',
-            gap: '8px',
-            animation: 'fadeInDown 0.2s ease-out'
+            gap: '8px'
           }}
         >
-          <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--lime-primary)' }} />
+          <span style={{ width: '7px', height: '7px', borderRadius: '50%', background: 'var(--lime-primary)' }} />
           {toastMessage}
         </div>
       )}
@@ -1198,6 +1358,7 @@ export const App: React.FC = () => {
           localSaveState={localSaveState}
           cloudSyncState={cloudSyncState}
           githubCredentials={githubCredentials}
+          consistencyStreak={consistencyStreak}
           onSelectNote={(id) => setSelectedNoteId(id)}
           onUpdateNote={handleUpdateNote}
           onCreateNote={handleCreateNote}
@@ -1210,177 +1371,281 @@ export const App: React.FC = () => {
           onSaveGitHubCredential={handleSaveGitHubCredential}
           onDeleteGitHubCredential={handleDeleteGitHubCredential}
           onDeleteItem={handleRequestDelete}
+          onTogglePin={handleTogglePin}
+          onRenameFolder={handleOpenRenameFolderModal}
+          onMoveItem={handleOpenMoveModal}
+          onRestoreItem={handleRestoreItem}
+          onPermanentDeleteItem={handleRequestPermanentDelete}
+          onEmptyTrash={handleRequestEmptyTrash}
           onSyncConsistencyVault={handleSyncConsistencyVault}
         />
       ) : (
         /* RENDER MODE B: RESPONSIVE DESKTOP 3-PANE LAYOUT */
         <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%' }}>
-          {/* Desktop Global Header Bar */}
+          {/* Desktop 52px Unified Chrome Bar */}
           <header
             style={{
               height: 'var(--header-height)',
               background: 'var(--bg-surface)',
               borderBottom: '1px solid var(--border-subtle)',
-              padding: '0 20px',
+              padding: '0 16px',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
+              gap: '16px',
               flexShrink: 0,
               zIndex: 100
             }}
           >
-            {/* Left: Branding & Status */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                <div style={{ width: '28px', height: '28px', borderRadius: '8px', background: 'var(--lime-primary)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {/* Left: Branding, Rail/Explorer Toggles, & Single Semantic Sync Pill */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <div
+                  style={{
+                    width: '28px',
+                    height: '28px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: 'var(--lime-primary)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center'
+                  }}
+                >
                   <IconNote size={16} color="var(--text-on-lime)" />
                 </div>
-                <span style={{ fontWeight: 800, fontSize: '1.05rem', color: 'var(--text-main)', letterSpacing: '-0.02em' }}>
+                <span style={{ fontWeight: 700, fontSize: '0.94rem', color: 'var(--text-main)', letterSpacing: '-0.02em' }}>
                   Smart Notes
                 </span>
               </div>
 
-              {/* Status Pills */}
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: '12px' }}>
-                <span className="badge badge-lime" title="Changes immediately saved to IndexedDB">
-                  Saved on this device
-                </span>
+              <span style={{ width: '1px', height: '16px', background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
 
-                <span
-                  className="badge"
-                  style={{
-                    background: cloudSyncState === 'synced' ? 'var(--bg-surface-subtle)' : 'var(--danger-bg)',
-                    color: cloudSyncState === 'synced' ? 'var(--text-secondary)' : 'var(--danger)'
+              {/* Collapsible Pane Controls */}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '2px', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  className={`editor-tool-btn ${!focusMode && !isSidebarCollapsed ? '' : 'active'}`}
+                  onClick={() => {
+                    if (focusMode) setFocusMode(false);
+                    setIsSidebarCollapsed(prev => !prev);
                   }}
-                  title={authToken ? 'Connected to Cloud Backend' : 'Offline / Local-Only Mode'}
+                  title="Toggle Navigation Rail"
+                  aria-label="Toggle workspace rail"
                 >
-                  <IconSync size={11} color="currentColor" />
-                  {cloudSyncState === 'synced' ? (authToken ? 'Cloud Synced' : 'Local Only') : cloudSyncState.toUpperCase()}
-                </span>
+                  <IconPanelLeft size={16} />
+                </button>
+                <button
+                  type="button"
+                  className={`editor-tool-btn ${!focusMode && !isNoteListCollapsed ? '' : 'active'}`}
+                  onClick={() => {
+                    if (focusMode) setFocusMode(false);
+                    setIsNoteListCollapsed(prev => !prev);
+                  }}
+                  title="Toggle Note Explorer"
+                  aria-label="Toggle note list"
+                >
+                  <IconColumns size={16} />
+                </button>
               </div>
+
+              {/* Single Unified Sync Pill */}
+              <span
+                role="status"
+                className={`badge ${
+                  cloudSyncState === 'synced'
+                    ? 'badge-synced'
+                    : cloudSyncState === 'pending'
+                      ? 'badge-syncing'
+                      : cloudSyncState === 'conflict'
+                        ? 'badge-danger'
+                        : 'badge-offline'
+                }`}
+                style={{ padding: '4px 10px', whiteSpace: 'nowrap' }}
+                title={authToken ? 'Connected to Cloud Vault' : 'Offline / Local IndexedDB Vault'}
+              >
+                <span
+                  className={cloudSyncState === 'pending' ? 'pulse-dot' : undefined}
+                  style={{
+                    width: '7px',
+                    height: '7px',
+                    borderRadius: '50%',
+                    background:
+                      cloudSyncState === 'synced'
+                        ? 'var(--synced)'
+                        : cloudSyncState === 'pending'
+                          ? 'var(--warning)'
+                          : cloudSyncState === 'conflict'
+                            ? 'var(--danger)'
+                            : 'var(--offline-text)',
+                    flexShrink: 0
+                  }}
+                />
+                <span>
+                  {localSaveState === 'saving'
+                    ? 'Saving...'
+                    : cloudSyncState === 'synced'
+                      ? authToken
+                        ? 'Saved locally · Cloud Synced'
+                        : 'Saved locally · Offline'
+                      : cloudSyncState === 'pending'
+                        ? 'Syncing...'
+                        : cloudSyncState === 'conflict'
+                          ? 'Sync Conflict'
+                          : 'Saved locally · Offline'}
+                </span>
+              </span>
             </div>
 
-            {/* Right: Actions & Tools */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              {/* Focused Writing Mode Toggle */}
+            {/* Center: Global Command Search Trigger (Ctrl+K) */}
+            <div style={{ flex: 1, maxWidth: '400px', display: 'flex', justifyContent: 'center' }}>
               <button
                 type="button"
-                className={`btn btn-sm ${focusMode ? 'btn-primary' : ''}`}
-                onClick={() => setFocusMode(prev => !prev)}
-                title="Focused Writing Mode: Hide sidebars"
+                onClick={() => setIsCommandSearchOpen(true)}
+                style={{
+                  width: '100%',
+                  height: '34px',
+                  padding: '0 12px',
+                  borderRadius: 'var(--radius-pill)',
+                  background: 'var(--bg-surface-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  color: 'var(--text-secondary)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: '8px',
+                  cursor: 'pointer',
+                  fontSize: '0.8rem',
+                  transition: 'border-color var(--transition-fast)'
+                }}
               >
-                {focusMode ? 'Exit Focus Mode' : 'Focus Mode'}
+                <span style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+                  <IconSearch size={14} />
+                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    Search notes, folders, prompts...
+                  </span>
+                </span>
+                <kbd
+                  style={{
+                    fontFamily: 'var(--font-mono)',
+                    fontSize: '0.68rem',
+                    padding: '1px 6px',
+                    borderRadius: 'var(--radius-xs)',
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-subtle)',
+                    color: 'var(--text-secondary)',
+                    flexShrink: 0
+                  }}
+                >
+                  Ctrl+K
+                </kbd>
+              </button>
+            </div>
+
+            {/* Right: Focus, + New Note Ctrl+N, Theme, Settings, Power Quit */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+              <button
+                type="button"
+                className={`editor-tool-btn ${focusMode ? 'active' : ''}`}
+                style={{ gap: '5px', padding: '0 10px', height: '32px' }}
+                onClick={() => setFocusMode(prev => !prev)}
+                title="Focus Mode: Hide side panels"
+                aria-label="Toggle Focus Mode"
+              >
+                <IconMaximize size={14} />
+                <span style={{ fontSize: '0.76rem' }}>{focusMode ? 'Exit Focus' : 'Focus'}</span>
               </button>
 
-              {/* Quick Note Action */}
               <button
                 type="button"
-                className="btn btn-sm btn-primary"
+                className="btn btn-primary btn-sm"
+                style={{ height: '32px', minHeight: '32px', padding: '0 14px', gap: '6px' }}
                 onClick={() => handleCreateNote(selectedFolderId)}
                 title="Create New Note (Ctrl+N)"
               >
                 <IconPlus size={14} />
-                New Note
+                <span>New Note</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.68rem', opacity: 0.72 }}>Ctrl+N</span>
               </button>
 
-              {/* Theme Toggle Shortcut */}
               <button
                 type="button"
-                className="btn btn-icon btn-sm"
-                onClick={() => handleThemeChange(theme === 'light' ? 'dark' : 'light')}
-                title={`Switch to ${theme === 'light' ? 'Dark' : 'Light'} Mode`}
+                className="btn btn-ghost btn-icon btn-sm"
+                onClick={() => handleThemeChange(resolvedTheme === 'light' ? 'dark' : 'light')}
+                title={`Switch to ${resolvedTheme === 'light' ? 'Dark' : 'Light'} Mode`}
                 aria-label="Toggle Theme"
               >
-                {theme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
+                {resolvedTheme === 'light' ? <IconMoon size={16} /> : <IconSun size={16} />}
               </button>
 
-              {/* Settings / Account Modal */}
               <button
                 type="button"
-                className="btn btn-icon btn-sm"
+                className="btn btn-ghost btn-icon btn-sm"
                 onClick={() => setIsSettingsModalOpen(true)}
-                title="Settings & Cloud Account"
+                title="Workspace Settings & Cloud Account"
                 aria-label="Settings"
               >
                 <IconSettings size={16} />
               </button>
 
-              {/* Desktop Mobile Simulator Preview Toggle */}
               <button
                 type="button"
-                className="btn btn-icon btn-sm"
-                style={{ marginLeft: '6px' }}
-                onClick={() => setPreviewMobileMode(true)}
-                title="Preview Fullscreen Mobile App View"
-                aria-label="Mobile Preview"
-              >
-                <IconMonitor size={16} />
-              </button>
-
-              {/* Exit Application Button */}
-              <button
-                type="button"
-                className="btn btn-icon btn-sm"
-                style={{ marginLeft: '4px', color: 'var(--text-secondary)' }}
+                className="btn btn-ghost btn-icon btn-sm"
+                style={{ color: 'var(--text-secondary)' }}
+                onMouseEnter={e => {
+                  e.currentTarget.style.color = 'var(--danger-text)';
+                  e.currentTarget.style.background = 'var(--danger-bg)';
+                }}
+                onMouseLeave={e => {
+                  e.currentTarget.style.color = 'var(--text-secondary)';
+                  e.currentTarget.style.background = 'transparent';
+                }}
                 onClick={() => setIsExitModalOpen(true)}
-                title="Exit Smart Notes"
-                aria-label="Exit Application"
+                title="Quit Smart Notes"
+                aria-label="Quit Smart Notes"
               >
-                <IconClose size={16} />
+                <IconPower size={16} />
               </button>
             </div>
           </header>
 
           {/* Desktop 3-Pane Body Grid */}
-          <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-            {/* PANE 1: FOLDER TREE RAIL (Collapsible) */}
+          <div style={{ flex: 1, display: 'flex', overflow: 'hidden', minHeight: 0 }}>
+            {/* PANE 1: FOLDER TREE RAIL */}
             {!focusMode && !isSidebarCollapsed && (
-              <aside
-                style={{
-                  width: 'var(--sidebar-w)',
-                  flexShrink: 0,
-                  borderRight: '1px solid var(--border-subtle)',
-                  background: 'var(--bg-surface)',
-                  display: 'flex',
-                  flexDirection: 'column'
+              <TreeRail
+                items={items}
+                selectedFolderId={selectedFolderId}
+                selectedNoteId={selectedNoteId}
+                specialFilter={specialFilter}
+                githubCount={githubCredentials.length}
+                consistencyStreak={consistencyStreak}
+                cloudSyncState={cloudSyncState}
+                onSelectFolder={(folderId) => {
+                  setSelectedFolderId(folderId);
+                  setSpecialFilter('all');
+                  setSelectedNoteId(null);
                 }}
-              >
-                <TreeRail
-                  items={items}
-                  selectedFolderId={selectedFolderId}
-                  selectedNoteId={selectedNoteId}
-                  specialFilter={specialFilter}
-                  githubCount={githubCredentials.length}
-                  consistencyStreak={consistencyStreak}
-                  onSelectFolder={(folderId) => {
-                    setSelectedFolderId(folderId);
-                    setSpecialFilter('all');
-                    setSelectedNoteId(null);
-                  }}
-                  onSelectNote={(noteId) => {
-                    setSelectedNoteId(noteId);
-                    if (specialFilter === 'github' || specialFilter === 'consistency') setSpecialFilter('all');
-                  }}
-                  onSelectSpecialFilter={(filter) => {
-                    setSpecialFilter(filter);
-                    setSelectedFolderId(null);
-                    setSelectedNoteId(null);
-                  }}
-                  onCreateFolder={handleCreateFolder}
-                  onRenameFolder={handleOpenRenameFolderModal}
-                  onCreateNote={handleCreateNote}
-                  onMoveItem={handleOpenMoveModal}
-                  onDeleteItem={handleRequestDelete}
-                />
-              </aside>
+                onSelectNote={(noteId) => {
+                  setSelectedNoteId(noteId);
+                  if (specialFilter === 'github' || specialFilter === 'consistency') setSpecialFilter('all');
+                }}
+                onSelectSpecialFilter={(filter) => {
+                  setSpecialFilter(filter);
+                  setSelectedFolderId(null);
+                  setSelectedNoteId(null);
+                }}
+                onCreateFolder={handleCreateFolder}
+                onRenameFolder={handleOpenRenameFolderModal}
+                onCreateNote={handleCreateNote}
+                onMoveItem={handleOpenMoveModal}
+                onDeleteItem={handleRequestDelete}
+              />
             )}
 
-            {/* If Consistency Tracker Filter is active */}
+            {/* Full-canvas Modules or Explorer + Editor */}
             {specialFilter === 'consistency' ? (
               <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
-                <ConsistencyWorkspace
-                  onSyncVault={handleSyncConsistencyVault}
-                />
+                <ConsistencyWorkspace onSyncVault={handleSyncConsistencyVault} />
               </main>
             ) : specialFilter === 'github' ? (
               <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
@@ -1392,42 +1657,36 @@ export const App: React.FC = () => {
               </main>
             ) : (
               <>
-                {/* PANE 2: SEARCHABLE NOTE LIST (Collapsible) */}
+                {/* PANE 2: MIDDLE EXPLORER COLUMN */}
                 {!focusMode && !isNoteListCollapsed && (
-                  <section
-                    style={{
-                      width: 'var(--notes-list-w)',
-                      flexShrink: 0,
-                      borderRight: '1px solid var(--border-subtle)',
-                      background: 'var(--bg-surface-elevated)',
-                      display: 'flex',
-                      flexDirection: 'column'
+                  <NoteList
+                    title={noteListTitle}
+                    folderColor={currentFolder?.color}
+                    notes={getNotesForList()}
+                    subfolders={currentSubfolders}
+                    items={items}
+                    parentFolder={parentFolder}
+                    selectedNoteId={selectedNoteId}
+                    searchQuery={searchQuery}
+                    isTrashMode={specialFilter === 'trash'}
+                    onSearchChange={setSearchQuery}
+                    onSelectNote={(noteId) => setSelectedNoteId(noteId)}
+                    onSelectFolder={(folderId) => {
+                      setSelectedFolderId(folderId);
+                      setSelectedNoteId(null);
                     }}
-                  >
-                    <NoteList
-                      title={noteListTitle}
-                      folderColor={currentFolder?.color}
-                      notes={getNotesForList()}
-                      subfolders={currentSubfolders}
-                      items={items}
-                      parentFolder={parentFolder}
-                      selectedNoteId={selectedNoteId}
-                      searchQuery={searchQuery}
-                      onSearchChange={setSearchQuery}
-                      onSelectNote={(noteId) => setSelectedNoteId(noteId)}
-                      onSelectFolder={(folderId) => {
-                        setSelectedFolderId(folderId);
-                        setSelectedNoteId(null);
-                      }}
-                      onCreateNote={() => handleCreateNote(selectedFolderId)}
-                      onCreateFolder={() => handleOpenCreateFolderModal(selectedFolderId)}
-                      onDeleteNote={handleRequestDelete}
-                    />
-                  </section>
+                    onCreateNote={() => handleCreateNote(selectedFolderId)}
+                    onCreateFolder={() => handleOpenCreateFolderModal(selectedFolderId)}
+                    onDeleteNote={handleRequestDelete}
+                    onTogglePin={handleTogglePin}
+                    onRestoreItem={handleRestoreItem}
+                    onPermanentDeleteItem={handleRequestPermanentDelete}
+                    onEmptyTrash={handleRequestEmptyTrash}
+                  />
                 )}
 
-                {/* PANE 3: SELECTED NOTE RICH EDITOR (Main Canvas) */}
-                <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
+                {/* PANE 3: MAIN DOCUMENT CANVAS OR WORKSPACE WELCOME */}
+                <main style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)', minWidth: 0 }}>
                   {selectedNote ? (
                     <RichEditor
                       note={selectedNote}
@@ -1451,11 +1710,15 @@ export const App: React.FC = () => {
                       onDeleteAsset={handleDeleteAsset}
                       onSaveAnnotation={handleSaveAnnotation}
                       onDeleteNote={handleRequestDelete}
+                      onTogglePin={handleTogglePin}
+                      onMoveNote={handleOpenMoveModal}
+                      onRestoreNote={handleRestoreItem}
                       isMobile={isMobile}
                     />
                   ) : (
                     <WorkspaceWelcome
                       items={items}
+                      consistencyStreak={consistencyStreak}
                       onOpenCreateNoteModal={handleOpenCreateNoteModal}
                       onOpenCreateFolderModal={handleOpenCreateFolderModal}
                       onSelectNote={(noteId) => setSelectedNoteId(noteId)}
@@ -1493,6 +1756,34 @@ export const App: React.FC = () => {
           Exit Phone View
         </button>
       )}
+
+      {/* MODAL: COMMAND SEARCH PALETTE (Ctrl+K) */}
+      <CommandSearchModal
+        isOpen={isCommandSearchOpen}
+        items={items}
+        onClose={() => setIsCommandSearchOpen(false)}
+        onSelectNote={(noteId) => {
+          setSpecialFilter('all');
+          setSelectedNoteId(noteId);
+        }}
+        onSelectFolder={(folderId) => {
+          setSpecialFilter('all');
+          setSelectedFolderId(folderId);
+          setSelectedNoteId(null);
+        }}
+        onCreateNote={() => handleOpenCreateNoteModal(selectedFolderId)}
+        onCreateFolder={() => handleOpenCreateFolderModal(selectedFolderId)}
+        onOpenConsistency={() => {
+          setSpecialFilter('consistency');
+          setSelectedFolderId(null);
+          setSelectedNoteId(null);
+        }}
+        onOpenGitHubVault={() => {
+          setSpecialFilter('github');
+          setSelectedFolderId(null);
+          setSelectedNoteId(null);
+        }}
+      />
 
       {/* MODAL: CYCLE-SAFE MOVE ITEM */}
       <MoveItemModal
@@ -1534,6 +1825,7 @@ export const App: React.FC = () => {
           if (first) setSelectedNoteId(first.id);
         }}
         onShowToast={showToast}
+        onOpenMobilePreview={() => setPreviewMobileMode(true)}
       />
 
       {/* MODAL: CREATE & RENAME/CUSTOMIZE FOLDER */}
@@ -1559,11 +1851,13 @@ export const App: React.FC = () => {
         onSubmit={handleNoteModalSubmit}
       />
 
-      {/* MODAL: SAFE CONFIRMATION FOR MOVING TO TRASH */}
+      {/* MODAL: SAFE CONFIRMATION FOR TRASH / PERMANENT DELETE / EMPTY TRASH */}
       <ConfirmDeleteModal
         isOpen={isDeleteModalOpen}
+        mode={deleteModalMode}
         itemToDelete={itemToDelete}
         items={items}
+        trashedCount={trashedItemsCount}
         onClose={() => {
           setIsDeleteModalOpen(false);
           setItemToDelete(null);

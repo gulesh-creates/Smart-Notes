@@ -1,27 +1,26 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Item } from '@smartnotes/shared';
-import { IconFolder, IconClose, IconCheck } from '../icons/Icons';
+import { IconFolderPlus, IconFolder, IconClose, IconCheck, IconChevronRight } from '../icons/Icons';
 import { FolderLocationSelector } from '../common/FolderLocationSelector';
 
 export interface FolderColorOption {
   id: string;
   name: string;
   hex: string;
-  bgLight: string;
 }
 
 export const FOLDER_COLORS: FolderColorOption[] = [
-  { id: 'lime', name: 'Lime', hex: '#B9F32A', bgLight: '#E7F9B5' },
-  { id: 'emerald', name: 'Emerald', hex: '#10B981', bgLight: '#D1FAE5' },
-  { id: 'forest', name: 'Forest', hex: '#15803D', bgLight: '#DCFCE7' },
-  { id: 'sky', name: 'Sky Blue', hex: '#0284C7', bgLight: '#E0F2FE' },
-  { id: 'ocean', name: 'Ocean Blue', hex: '#2563EB', bgLight: '#DBEAFE' },
-  { id: 'indigo', name: 'Indigo', hex: '#6366F1', bgLight: '#EEF2FF' },
-  { id: 'purple', name: 'Purple', hex: '#8B5CF6', bgLight: '#F3E8FF' },
-  { id: 'rose', name: 'Rose', hex: '#F43F5E', bgLight: '#FFE4E6' },
-  { id: 'amber', name: 'Amber', hex: '#F59E0B', bgLight: '#FEF3C7' },
-  { id: 'teal', name: 'Teal', hex: '#0D9488', bgLight: '#CCFBF1' },
-  { id: 'slate', name: 'Slate', hex: '#64748B', bgLight: '#F1F5F9' },
+  { id: 'emerald', name: 'Emerald', hex: '#34D399' },
+  { id: 'lime', name: 'Electric Lime', hex: '#B9F32A' },
+  { id: 'blue', name: 'Blue', hex: '#60A5FA' },
+  { id: 'purple', name: 'Purple', hex: '#A78BFA' },
+  { id: 'rose', name: 'Rose', hex: '#FB7185' },
+  { id: 'amber', name: 'Amber', hex: '#FBBF24' },
+  { id: 'green', name: 'Forest', hex: '#22C55E' },
+  { id: 'sky', name: 'Cyan', hex: '#06B6D4' },
+  { id: 'indigo', name: 'Indigo', hex: '#6366F1' },
+  { id: 'red', name: 'Crimson', hex: '#EF4444' },
+  { id: 'slate', name: 'Slate', hex: '#64748B' }
 ];
 
 export interface FolderModalProps {
@@ -44,7 +43,7 @@ export const FolderModal: React.FC<FolderModalProps> = ({
   onSubmit
 }) => {
   const [title, setTitle] = useState('');
-  const [selectedColor, setSelectedColor] = useState(FOLDER_COLORS[1].hex); // Default emerald green
+  const [selectedColor, setSelectedColor] = useState(FOLDER_COLORS[0].hex);
   const [targetParentId, setTargetParentId] = useState<string | null>(parentId);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -52,14 +51,14 @@ export const FolderModal: React.FC<FolderModalProps> = ({
     if (isOpen) {
       if (mode === 'edit' && folderToEdit) {
         setTitle(folderToEdit.title);
-        setSelectedColor(folderToEdit.color || FOLDER_COLORS[1].hex);
+        setSelectedColor(folderToEdit.color || FOLDER_COLORS[0].hex);
         setTargetParentId(folderToEdit.parentId || null);
       } else {
         setTitle('');
-        setSelectedColor(FOLDER_COLORS[1].hex);
+        setSelectedColor(FOLDER_COLORS[0].hex);
         setTargetParentId(parentId);
       }
-      setTimeout(() => inputRef.current?.focus(), 80);
+      setTimeout(() => inputRef.current?.focus(), 60);
     }
   }, [isOpen, mode, folderToEdit, parentId]);
 
@@ -78,22 +77,15 @@ export const FolderModal: React.FC<FolderModalProps> = ({
     onClose();
   };
 
-  const activeColorObj = FOLDER_COLORS.find(c => c.hex.toLowerCase() === selectedColor.toLowerCase()) || {
-    id: 'custom',
-    name: 'Custom',
-    hex: selectedColor,
-    bgLight: 'rgba(0,0,0,0.06)'
-  };
-
   return (
     <div
       className="modal-backdrop"
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(18, 36, 26, 0.65)',
+        background: 'var(--bg-backdrop)',
         backdropFilter: 'blur(6px)',
-        zIndex: 2000,
+        zIndex: 2500,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -101,120 +93,98 @@ export const FolderModal: React.FC<FolderModalProps> = ({
       }}
       onClick={onClose}
     >
-      <div
-        className="modal-card"
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="folder-modal-title"
+        className="modal-card modal-shadow"
         style={{
           background: 'var(--bg-surface)',
-          border: '1px solid var(--border-medium)',
+          border: '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-card)',
           width: '100%',
-          maxWidth: '460px',
-          boxShadow: 'var(--shadow-lg)',
+          maxWidth: '540px',
+          maxHeight: '90vh',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column'
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
-        <div
+        {/* Header */}
+        <header
           style={{
-            padding: '16px 20px',
+            padding: '16px 22px',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between'
+            justifyContent: 'space-between',
+            flexShrink: 0
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
               style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: 'var(--radius-xs)',
-                background: `${selectedColor}22`,
+                width: '38px',
+                height: '38px',
+                borderRadius: 'var(--radius-sm)',
+                background: `${selectedColor}24`,
                 color: selectedColor,
                 display: 'inline-flex',
                 alignItems: 'center',
-                justifyContent: 'center'
+                justifyContent: 'center',
+                flexShrink: 0
               }}
             >
-              <IconFolder size={20} color={selectedColor} />
-            </span>
+              <IconFolderPlus size={19} color={selectedColor} />
+            </div>
             <div>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
-                {mode === 'create' ? 'Create New Folder' : 'Rename & Customize Folder'}
-              </h3>
-              <p style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
-                {mode === 'create'
-                  ? (parentFolder ? `Inside: ${parentFolder.title}` : 'Root level workspace folder')
-                  : `Editing "${folderToEdit?.title}"`}
+              <h2 id="folder-modal-title" style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                {mode === 'create' ? 'Create New Folder' : 'Customize Folder'}
+              </h2>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
+                Organize notes inside a nested hierarchy with a custom color.
               </p>
             </div>
           </div>
-          <button type="button" className="btn btn-icon btn-sm" onClick={onClose} aria-label="Close">
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
             <IconClose size={16} />
           </button>
-        </div>
+        </header>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+        {/* Scrollable Form Body */}
+        <form id="folder-modal-form" onSubmit={handleSubmit} style={{ flex: 1, overflowY: 'auto', padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
           {/* Folder Name Input */}
-          <div>
-            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label htmlFor="folder-name-input" style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-main)' }}>
               Folder Name
             </label>
             <input
+              id="folder-name-input"
               ref={inputRef}
               type="text"
+              className="input"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Work, Engineering, Personal..."
-              style={{
-                width: '100%',
-                background: 'var(--bg-surface-elevated)',
-                border: '1.5px solid var(--border-medium)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '10px 14px',
-                fontSize: '0.92rem',
-                color: 'var(--text-main)',
-                outline: 'none',
-                boxSizing: 'border-box'
-              }}
+              placeholder="e.g. Architecture Specs, Engineering, Personal..."
             />
           </div>
 
-          {/* Folder Location Selector (Root vs Inside a Folder or Subfolder) */}
+          {/* Nested Tree Location Selector */}
           <FolderLocationSelector
             items={items}
             selectedFolderId={targetParentId}
             onSelectFolderId={setTargetParentId}
             excludeId={folderToEdit?.id}
-            label={mode === 'create' ? 'Location: Kis folder ke andar create karna hai?' : 'Parent Folder Location'}
+            label="Parent Location"
           />
 
-          {/* Color Theme Selector */}
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px' }}>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)' }}>
-                Folder Color Theme
-              </label>
-              <span style={{ fontSize: '0.74rem', fontWeight: 700, color: selectedColor, textTransform: 'capitalize' }}>
-                {activeColorObj.name}
-              </span>
-            </div>
-
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(6, 1fr)',
-                gap: '10px',
-                padding: '10px',
-                background: 'var(--bg-surface-subtle)',
-                borderRadius: 'var(--radius-sm)',
-                border: '1px solid var(--border-subtle)'
-              }}
-            >
+          {/* 11-Swatch Color Picker Grid */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-main)' }}>
+              Folder Accent Color
+            </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
               {FOLDER_COLORS.map(c => {
                 const isSelected = selectedColor.toLowerCase() === c.hex.toLowerCase();
                 return (
@@ -222,26 +192,27 @@ export const FolderModal: React.FC<FolderModalProps> = ({
                     key={c.id}
                     type="button"
                     title={c.name}
+                    aria-label={c.name}
                     onClick={() => setSelectedColor(c.hex)}
                     style={{
-                      height: '38px',
-                      borderRadius: 'var(--radius-sm)',
+                      width: '30px',
+                      height: '30px',
+                      borderRadius: '50%',
                       background: c.hex,
-                      border: isSelected ? '3px solid #12241A' : '1px solid rgba(0,0,0,0.1)',
-                      boxShadow: isSelected ? '0 0 0 2px var(--lime-primary), 0 4px 10px rgba(0,0,0,0.15)' : 'none',
+                      border: isSelected ? '2px solid var(--bg-surface)' : '1px solid rgba(0,0,0,0.12)',
+                      boxShadow: isSelected ? '0 0 0 2px var(--lime-primary)' : 'none',
                       cursor: 'pointer',
-                      display: 'flex',
+                      display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      transform: isSelected ? 'scale(1.08)' : 'scale(1)',
-                      transition: 'all var(--transition-fast)'
+                      transition: 'transform var(--transition-fast)'
                     }}
                   >
                     {isSelected && (
                       <IconCheck
-                        size={16}
-                        color={['#B9F32A', '#E7F9B5', '#D1FAE5'].includes(c.hex) ? '#12241A' : '#FFFFFF'}
-                        strokeWidth={3}
+                        size={14}
+                        color={['#B9F32A', '#34D399', '#FBBF24'].includes(c.hex) ? '#0C110E' : '#FFFFFF'}
+                        strokeWidth={2.5}
                       />
                     )}
                   </button>
@@ -250,62 +221,74 @@ export const FolderModal: React.FC<FolderModalProps> = ({
             </div>
           </div>
 
-          {/* Live Preview Card */}
-          <div
-            style={{
-              padding: '12px 14px',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-surface-elevated)',
-              border: `1.5px solid ${selectedColor}`,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '10px'
-            }}
-          >
-            <IconFolder size={22} color={selectedColor} />
-            <div style={{ flex: 1, minWidth: 0 }}>
-              <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {title.trim() || 'Folder Name Preview'}
-              </div>
-              <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
-                Theme color will apply to folder icons & navigation badges
-              </div>
-            </div>
-            <span
-              style={{
-                fontSize: '0.7rem',
-                fontWeight: 700,
-                padding: '2px 8px',
-                borderRadius: 'var(--radius-pill)',
-                background: selectedColor,
-                color: ['#B9F32A', '#E7F9B5', '#D1FAE5'].includes(selectedColor) ? '#12241A' : '#FFFFFF'
-              }}
-            >
-              {activeColorObj.name}
+          {/* Live Folder Card Preview */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <span style={{ fontSize: '0.6875rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--text-secondary)' }}>
+              Live Preview
             </span>
-          </div>
-
-          {/* Action Buttons */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', marginTop: '6px' }}>
-            <button type="button" className="btn btn-sm" onClick={onClose}>
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="btn btn-primary btn-sm"
+            <div
               style={{
-                minWidth: '120px',
-                background: selectedColor === '#B9F32A' ? 'var(--lime-primary)' : selectedColor,
-                borderColor: selectedColor,
-                color: ['#B9F32A', '#E7F9B5', '#D1FAE5'].includes(selectedColor) ? '#12241A' : '#FFFFFF'
+                padding: '12px 14px',
+                borderRadius: 'var(--radius-card)',
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '10px'
               }}
             >
-              {mode === 'create' ? '+ Create Folder' : 'Save Changes'}
-            </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                <div
+                  style={{
+                    width: '34px',
+                    height: '34px',
+                    borderRadius: 'var(--radius-sm)',
+                    background: `${selectedColor}24`,
+                    color: selectedColor,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0
+                  }}
+                >
+                  <IconFolder size={17} color={selectedColor} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {title.trim() || 'Untitled Folder'}
+                  </div>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                    {parentFolder ? `Inside ${parentFolder.title}` : 'Main Workspace (Root)'}
+                  </div>
+                </div>
+              </div>
+              <IconChevronRight size={15} color="var(--text-secondary)" />
+            </div>
           </div>
         </form>
-      </div>
+
+        {/* Footer */}
+        <footer
+          style={{
+            padding: '12px 22px',
+            borderTop: '1px solid var(--border-subtle)',
+            background: 'var(--bg-surface)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-end',
+            gap: '8px',
+            flexShrink: 0
+          }}
+        >
+          <button type="button" className="btn btn-sm" onClick={onClose} style={{ minHeight: '36px', padding: '0 16px' }}>
+            Cancel
+          </button>
+          <button type="submit" form="folder-modal-form" className="btn btn-primary btn-sm" style={{ minHeight: '36px', padding: '0 18px' }}>
+            {mode === 'create' ? 'Create Folder' : 'Save Folder'}
+          </button>
+        </footer>
+      </section>
     </div>
   );
 };
-

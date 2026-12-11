@@ -6,3 +6,4 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.send('app-quit');
   }
 });
+

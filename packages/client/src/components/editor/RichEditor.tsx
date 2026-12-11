@@ -1,11 +1,30 @@
 import React, { useRef, useEffect, useState, useCallback } from 'react';
 import DOMPurify from 'dompurify';
-import { Item, Asset, MediaAnnotationRecord } from '@smartnotes/shared';
+import { Item, MediaAnnotationRecord } from '@smartnotes/shared';
+import { formatShortDate } from '../../utils/dateFormat';
 import {
-  IconChecklist, IconListBullet, IconListNumber, IconQuote, IconCode,
-  IconLink, IconHighlighter, IconUndo, IconRedo, IconImage, IconPdf,
-  IconPen, IconTrash, IconZoomIn, IconZoomOut, IconPlus, IconNote,
-  IconChevronRight, IconCheck, IconClose
+  IconChecklist,
+  IconListBullet,
+  IconListNumber,
+  IconQuote,
+  IconCode,
+  IconLink,
+  IconHighlighter,
+  IconUndo,
+  IconRedo,
+  IconImage,
+  IconFileUp,
+  IconPdf,
+  IconPen,
+  IconTrash,
+  IconZoomIn,
+  IconZoomOut,
+  IconPlus,
+  IconNote,
+  IconChevronRight,
+  IconPin,
+  IconFolderInput,
+  IconRestore
 } from '../icons/Icons';
 import { renderPdfPageToCanvas } from '../../pdf/pdfViewer';
 import { AnnotationOverlay } from '../annotations/AnnotationOverlay';
@@ -26,6 +45,9 @@ export interface RichEditorProps {
   onDeleteAsset: (assetId: string) => void;
   onSaveAnnotation: (annotation: MediaAnnotationRecord) => void;
   onDeleteNote?: (id: string) => void;
+  onTogglePin?: (id: string) => void;
+  onMoveNote?: (id: string) => void;
+  onRestoreNote?: (id: string) => void;
   isMobile?: boolean;
 }
 
@@ -33,8 +55,6 @@ export const RichEditor: React.FC<RichEditorProps> = ({
   note,
   breadcrumbs,
   childNotes,
-  localSaveState,
-  cloudSyncState,
   onUpdateNote,
   onNavigateBreadcrumb,
   onSelectChildNote,
@@ -43,21 +63,49 @@ export const RichEditor: React.FC<RichEditorProps> = ({
   onDeleteAsset,
   onSaveAnnotation,
   onDeleteNote,
+  onTogglePin,
+  onMoveNote,
+  onRestoreNote,
   isMobile
 }) => {
   const isMobileView = isMobile !== undefined ? isMobile : (typeof window !== 'undefined' ? window.innerWidth < 860 : false);
   const bodyRef = useRef<HTMLDivElement | null>(null);
-  const [activeAnnotationAssetId, setActiveAnnotationAssetId] = useState<string | null>(null);
-  const [activeAnnotationPage, setActiveAnnotationPage] = useState<number>(1);
-  const [loadedAssets, setLoadedAssets] = useState<Map<string, StoredAssetRecord>>(new Map());
-  const [pdfPages, setPdfPages] = useState<Record<string, { page: number; total: number; zoom: number }>>({});
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [importType, setImportType] = useState<'image' | 'pdf'>('image');
+
+  const [activeAnnotationAssetId, setActiveAnnotationAssetId] = useState<string | null>(null);
+  const [loadedAssets, setLoadedAssets] = useState<Map<string, StoredAssetRecord>>(new Map());
   const [editorTab, setEditorTab] = useState<'content' | 'improvements'>('content');
 
-  // Count active improvement prompts in this note
+  // Link popover state (replaces window.prompt)
+  const [isLinkInputOpen, setIsLinkInputOpen] = useState(false);
+  const [linkUrlInput, setLinkUrlInput] = useState('https://');
+  const savedSelectionRef = useRef<Range | null>(null);
+
+  // Active formatting indicator state
+  const [activeFormats, setActiveFormats] = useState<{
+    bold: boolean;
+    italic: boolean;
+    underline: boolean;
+    strikeThrough: boolean;
+    unorderedList: boolean;
+    orderedList: boolean;
+  }>({
+    bold: false,
+    italic: false,
+    underline: false,
+    strikeThrough: false,
+    unorderedList: false,
+    orderedList: false
+  });
+
   const pendingPromptsCount = (note.blocks || []).filter(b => b.type === 'task_item' && !b.checked).length;
   const totalPromptsCount = (note.blocks || []).filter(b => b.type === 'task_item').length;
+
+  // Reset tab to content when switching notes cleanly
+  useEffect(() => {
+    setEditorTab('content');
+    setIsLinkInputOpen(false);
+  }, [note.id]);
 
   // Load binary assets from IndexedDB
   useEffect(() => {
@@ -75,14 +123,6 @@ export const RichEditor: React.FC<RichEditorProps> = ({
     loadAssets();
     return () => { isMounted = false; };
   }, [note.assetIds]);
-
-  // Sync contentHtml to editable body on note change
-  useEffect(() => {
-    if (bodyRef.current && bodyRef.current.innerHTML !== note.contentHtml) {
-      bodyRef.current.innerHTML = note.contentHtml || '';
-      attachChecklistListeners();
-    }
-  }, [note.id]);
 
   const attachChecklistListeners = useCallback(() => {
     if (!bodyRef.current) return;
@@ -103,6 +143,29 @@ export const RichEditor: React.FC<RichEditorProps> = ({
     });
   }, []);
 
+  // Sync contentHtml to editable body on note change
+  useEffect(() => {
+    if (bodyRef.current && bodyRef.current.innerHTML !== note.contentHtml) {
+      bodyRef.current.innerHTML = note.contentHtml || '';
+      attachChecklistListeners();
+    }
+  }, [note.id, attachChecklistListeners]);
+
+  const refreshActiveFormats = useCallback(() => {
+    try {
+      setActiveFormats({
+        bold: document.queryCommandState('bold'),
+        italic: document.queryCommandState('italic'),
+        underline: document.queryCommandState('underline'),
+        strikeThrough: document.queryCommandState('strikeThrough'),
+        unorderedList: document.queryCommandState('insertUnorderedList'),
+        orderedList: document.queryCommandState('insertOrderedList')
+      });
+    } catch {
+      // Ignore queryCommandState errors in non-editable contexts
+    }
+  }, []);
+
   const handleBodyChange = () => {
     if (!bodyRef.current) return;
     const rawHtml = bodyRef.current.innerHTML;
@@ -112,28 +175,64 @@ export const RichEditor: React.FC<RichEditorProps> = ({
     });
     const plainText = (bodyRef.current.textContent || '').trim();
     onUpdateNote({ contentHtml: cleanHtml, plainText });
+    refreshActiveFormats();
   };
 
   const handleTitleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     onUpdateNote({ title: e.target.value });
   };
 
-  // Formatting helpers
   const exec = (cmd: string, val: string | null = null) => {
+    if (note.isDeleted) return;
     document.execCommand(cmd, false, val ?? undefined);
     if (bodyRef.current) bodyRef.current.focus();
     handleBodyChange();
   };
 
   const insertChecklist = () => {
-    const html = `<div class="task-item" style="display:flex; align-items:flex-start; gap:8px; margin:4px 0;"><input type="checkbox" class="task-checkbox" style="width:18px; height:18px; margin-top:3px; accent-color:#B9F32A;" /> <span class="task-text" contenteditable="true" spellcheck="false">Checklist item</span></div><p><br/></p>`;
+    if (note.isDeleted) return;
+    const html = `<div class="task-item"><input type="checkbox" class="task-checkbox" style="width:16px;height:16px;margin-top:4px;accent-color:#B9F32A;" /> <span class="task-text" contenteditable="true" spellcheck="false">Checklist item</span></div><p><br/></p>`;
     document.execCommand('insertHTML', false, html);
     attachChecklistListeners();
     handleBodyChange();
   };
 
+  const toggleHighlight = () => {
+    if (note.isDeleted) return;
+    const currentBg = document.queryCommandValue('hiliteColor');
+    const isHighlighted = currentBg && currentBg !== 'transparent' && currentBg !== 'rgba(0, 0, 0, 0)';
+    exec('hiliteColor', isHighlighted ? 'transparent' : 'rgba(185, 243, 42, 0.35)');
+  };
+
+  const handleOpenLinkInput = () => {
+    if (note.isDeleted) return;
+    const sel = window.getSelection();
+    if (sel && sel.rangeCount > 0) {
+      savedSelectionRef.current = sel.getRangeAt(0).cloneRange();
+    }
+    setLinkUrlInput('https://');
+    setIsLinkInputOpen(prev => !prev);
+  };
+
+  const handleApplyLink = (e: React.FormEvent) => {
+    e.preventDefault();
+    const url = linkUrlInput.trim();
+    if (url && savedSelectionRef.current) {
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(savedSelectionRef.current);
+      if (savedSelectionRef.current.collapsed) {
+        exec('insertHTML', `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`);
+      } else {
+        exec('createLink', url);
+      }
+    }
+    setIsLinkInputOpen(false);
+    savedSelectionRef.current = null;
+  };
+
   const triggerFileUpload = (type: 'image' | 'pdf') => {
-    setImportType(type);
+    if (note.isDeleted) return;
     if (fileInputRef.current) {
       fileInputRef.current.accept = type === 'image' ? 'image/*' : 'application/pdf';
       fileInputRef.current.click();
@@ -149,41 +248,45 @@ export const RichEditor: React.FC<RichEditorProps> = ({
   };
 
   return (
-    <div className="rich-editor-container" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden' }}>
+    <div className="rich-editor-container" style={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', background: 'var(--bg-canvas)' }}>
       {/* Hidden File Input */}
       <input ref={fileInputRef} type="file" style={{ display: 'none' }} onChange={onFileInputChange} />
 
-      {/* Editor Header: Breadcrumbs & Sync Telemetry (Desktop only; on mobile AndroidAppView has clean top bar) */}
+      {/* Top Editor Utility Bar: Breadcrumb Trail + Pin / Move / Trash (NO duplicate sync badges) */}
       {!isMobileView && (
         <div
           className="editor-nav-header"
           style={{
-            padding: '12px 24px',
+            height: '44px',
+            padding: '0 24px',
             borderBottom: '1px solid var(--border-subtle)',
             background: 'var(--bg-surface)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            gap: '16px',
             flexShrink: 0
           }}
         >
-          {/* Breadcrumb Trail */}
-          <nav className="breadcrumb-trail" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+          <nav aria-label="Breadcrumb" style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.78rem', color: 'var(--text-secondary)', minWidth: 0, overflow: 'hidden' }}>
             {breadcrumbs.map((crumb, idx) => {
               const isLast = idx === breadcrumbs.length - 1;
               return (
                 <React.Fragment key={crumb.id || 'root'}>
-                  {idx > 0 && <IconChevronRight size={12} color="var(--text-tertiary)" />}
+                  {idx > 0 && <IconChevronRight size={13} color="var(--text-tertiary)" />}
                   <button
                     type="button"
                     style={{
                       background: 'transparent',
                       border: 'none',
                       color: isLast ? 'var(--text-main)' : 'var(--text-secondary)',
-                      fontWeight: isLast ? 700 : 500,
+                      fontWeight: isLast ? 600 : 500,
                       cursor: isLast ? 'default' : 'pointer',
-                      padding: '2px 4px',
-                      borderRadius: '4px'
+                      padding: '2px 5px',
+                      borderRadius: '4px',
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis'
                     }}
                     onClick={() => !isLast && onNavigateBreadcrumb(crumb.id)}
                   >
@@ -194,209 +297,235 @@ export const RichEditor: React.FC<RichEditorProps> = ({
             })}
           </nav>
 
-          {/* Local Save & Cloud Sync Separate Status Indicators */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span className="badge" title="Local storage status">
-              <span
-                style={{
-                  width: '7px',
-                  height: '7px',
-                  borderRadius: '50%',
-                  background: localSaveState === 'saving' ? 'var(--warning)' : 'var(--lime-primary)'
-                }}
-              />
-              {localSaveState === 'saving' ? 'Saving locally...' : 'Saved on this device'}
-            </span>
-
-            <span
-              className={`badge ${cloudSyncState === 'synced' ? 'badge-lime' : ''}`}
-              title="Cloud backup & sync status"
-              style={{
-                color: cloudSyncState === 'conflict' ? 'var(--danger)' : undefined,
-                borderColor: cloudSyncState === 'conflict' ? 'var(--danger)' : undefined
-              }}
-            >
-              {cloudSyncState === 'synced' && 'Cloud Synced'}
-              {cloudSyncState === 'pending' && 'Waiting to Sync'}
-              {cloudSyncState === 'offline' && 'Offline (Queue Active)'}
-              {cloudSyncState === 'conflict' && 'Sync Conflict'}
-            </span>
-
-            {onDeleteNote && (
+          {/* Right: Pin Toggle, Move, Delete */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
+            {note.isDeleted && onRestoreNote && (
               <button
                 type="button"
-                className="btn btn-icon btn-sm"
+                className="btn btn-sm"
+                style={{ color: 'var(--accent-text)', height: '28px', minHeight: '28px', fontSize: '0.74rem' }}
+                onClick={() => onRestoreNote(note.id)}
+              >
+                <IconRestore size={13} />
+                Restore Note
+              </button>
+            )}
+
+            {!note.isDeleted && onTogglePin && (
+              <button
+                type="button"
+                onClick={() => onTogglePin(note.id)}
+                title={note.isPinned ? 'Unpin note' : 'Pin note'}
+                aria-label={note.isPinned ? 'Unpin note' : 'Pin note'}
                 style={{
-                  color: 'var(--danger, #ef4444)',
-                  borderColor: 'rgba(239, 68, 68, 0.25)',
-                  marginLeft: '4px',
-                  display: 'flex',
+                  display: 'inline-flex',
                   alignItems: 'center',
-                  gap: '4px',
-                  padding: '4px 8px',
-                  borderRadius: 'var(--radius-pill, 20px)'
+                  gap: '5px',
+                  height: '28px',
+                  padding: '0 10px',
+                  borderRadius: 'var(--radius-sm)',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '0.72rem',
+                  fontWeight: 600,
+                  background: note.isPinned ? 'var(--accent-soft-bg)' : 'transparent',
+                  color: note.isPinned ? 'var(--accent-text)' : 'var(--text-secondary)',
+                  transition: 'all var(--transition-fast)'
+                }}
+              >
+                <IconPin size={13} />
+                <span>{note.isPinned ? 'Pinned' : 'Pin'}</span>
+              </button>
+            )}
+
+            {!note.isDeleted && onMoveNote && (
+              <button
+                type="button"
+                className="editor-tool-btn"
+                onClick={() => onMoveNote(note.id)}
+                title="Move Note to Folder"
+                aria-label="Move Note"
+              >
+                <IconFolderInput size={14} />
+              </button>
+            )}
+
+            {!note.isDeleted && onDeleteNote && (
+              <button
+                type="button"
+                className="editor-tool-btn"
+                style={{ color: 'var(--text-secondary)' }}
+                onMouseEnter={e => {
+                  e.currentTarget.style.color = 'var(--danger-text)';
+                  e.currentTarget.style.background = 'var(--danger-bg)';
+                }}
+                onMouseLeave={e => {
+                  e.currentTarget.style.color = 'var(--text-secondary)';
+                  e.currentTarget.style.background = 'transparent';
                 }}
                 onClick={() => onDeleteNote(note.id)}
-                title="Delete Note"
-                aria-label="Delete Note"
+                title="Move to Trash"
+                aria-label="Move to Trash"
               >
                 <IconTrash size={14} />
-                <span style={{ fontSize: '0.74rem', fontWeight: 600 }}>Delete</span>
               </button>
             )}
           </div>
         </div>
       )}
 
-      {/* Formatting Toolbar - Single sleek swipeable row on mobile */}
-      {editorTab === 'content' ? (
-        <div
-          className="editor-formatting-toolbar"
-          style={{
-            padding: isMobileView ? '8px 10px' : '6px 20px',
-            borderBottom: '1px solid var(--border-subtle)',
-            background: 'var(--bg-surface-elevated)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '5px',
-            flexWrap: isMobileView ? 'nowrap' : 'wrap',
-            overflowX: isMobileView ? 'auto' : 'visible',
-            WebkitOverflowScrolling: 'touch',
-            scrollbarWidth: 'none',
-            msOverflowStyle: 'none',
-            flexShrink: 0
-          }}
-        >
-          <button type="button" className="btn btn-sm" onClick={() => exec('formatBlock', '<h1>')} title="Heading 1" style={{ minWidth: '32px', height: '32px', padding: '0 8px', flexShrink: 0 }}>
-            H1
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => exec('formatBlock', '<h2>')} title="Heading 2" style={{ minWidth: '32px', height: '32px', padding: '0 8px', flexShrink: 0 }}>
-            H2
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => exec('formatBlock', '<h3>')} title="Heading 3" style={{ minWidth: '32px', height: '32px', padding: '0 8px', flexShrink: 0 }}>
-            H3
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => exec('formatBlock', '<p>')} title="Paragraph" style={{ minWidth: '32px', height: '32px', padding: '0 8px', flexShrink: 0 }}>
-            P
-          </button>
-
-          <span style={{ width: '1px', height: '18px', background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
-
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('bold')} title="Bold" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <strong>B</strong>
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('italic')} title="Italic" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <em>I</em>
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('underline')} title="Underline" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <u>U</u>
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('strikeThrough')} title="Strikethrough" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <s>S</s>
-          </button>
-
-          <span style={{ width: '1px', height: '18px', background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
-
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('insertUnorderedList')} title="Bullet List" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <IconListBullet size={16} />
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('insertOrderedList')} title="Numbered List" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <IconListNumber size={16} />
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={insertChecklist} title="Interactive Checklist" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <IconChecklist size={16} />
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('formatBlock', '<blockquote>')} title="Blockquote" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <IconQuote size={16} />
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('formatBlock', '<pre>')} title="Code Block" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <IconCode size={16} />
-          </button>
-
-          <span style={{ width: '1px', height: '18px', background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
-
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('undo')} title="Undo" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <IconUndo size={16} />
-          </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => exec('redo')} title="Redo" style={{ minWidth: '32px', height: '32px', flexShrink: 0 }}>
-            <IconRedo size={16} />
-          </button>
-
-          <span style={{ width: '1px', height: '18px', background: 'var(--border-subtle)', margin: '0 2px', flexShrink: 0 }} />
-
-          <button type="button" className="btn btn-sm" onClick={() => triggerFileUpload('image')} title="Insert Image Attachment" style={{ height: '32px', padding: '0 10px', flexShrink: 0, gap: '4px' }}>
-            <IconImage size={15} />
-            Image
-          </button>
-          <button type="button" className="btn btn-sm" onClick={() => triggerFileUpload('pdf')} title="Insert PDF Document" style={{ height: '32px', padding: '0 10px', flexShrink: 0, gap: '4px' }}>
-            <IconPdf size={15} />
-            PDF
-          </button>
-        </div>
-      ) : (
-        <div
-          className="editor-formatting-toolbar"
-          style={{
-            padding: '8px 20px',
-            borderBottom: '1px solid var(--border-subtle)',
-            background: 'var(--bg-surface-elevated)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            fontSize: '0.82rem',
-            color: 'var(--text-secondary)'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ color: 'var(--lime-primary)', fontWeight: 800 }}>⚡ Improvement & AI Prompts Mode</span>
-            <span style={{ color: 'var(--text-tertiary)' }}>· Write prompts, copy them with 1 click & tick items as completed</span>
-          </div>
-          <button
-            type="button"
-            className="btn btn-sm"
-            onClick={() => setEditorTab('content')}
-            style={{ fontSize: '0.76rem', padding: '2px 10px' }}
+      {/* Flat Borderless Formatting Toolbar (Document tab only) */}
+      {editorTab === 'content' && !note.isDeleted && (
+        <div style={{ position: 'relative', flexShrink: 0 }}>
+          <div
+            className="editor-formatting-toolbar"
+            style={{
+              padding: isMobileView ? '6px 10px' : '6px 24px',
+              borderBottom: '1px solid var(--border-subtle)',
+              background: 'var(--toolbar-bg)',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '3px',
+              flexWrap: isMobileView ? 'nowrap' : 'wrap',
+              overflowX: isMobileView ? 'auto' : 'visible'
+            }}
           >
-            ← Switch to Note Document
-          </button>
+            <button type="button" className="editor-tool-btn" onClick={() => exec('formatBlock', '<h1>')} title="Heading 1">H1</button>
+            <button type="button" className="editor-tool-btn" onClick={() => exec('formatBlock', '<h2>')} title="Heading 2">H2</button>
+            <button type="button" className="editor-tool-btn" onClick={() => exec('formatBlock', '<h3>')} title="Heading 3">H3</button>
+            <button type="button" className="editor-tool-btn" onClick={() => exec('formatBlock', '<p>')} title="Body Text">Text</button>
+
+            <span style={{ width: '1px', height: '16px', background: 'var(--border-subtle)', margin: '0 4px', flexShrink: 0 }} />
+
+            <button type="button" className={`editor-tool-btn ${activeFormats.bold ? 'active' : ''}`} onClick={() => exec('bold')} title="Bold" aria-label="Bold">
+              <strong>B</strong>
+            </button>
+            <button type="button" className={`editor-tool-btn ${activeFormats.italic ? 'active' : ''}`} onClick={() => exec('italic')} title="Italic" aria-label="Italic">
+              <em>I</em>
+            </button>
+            <button type="button" className={`editor-tool-btn ${activeFormats.underline ? 'active' : ''}`} onClick={() => exec('underline')} title="Underline" aria-label="Underline">
+              <u>U</u>
+            </button>
+            <button type="button" className={`editor-tool-btn ${activeFormats.strikeThrough ? 'active' : ''}`} onClick={() => exec('strikeThrough')} title="Strikethrough" aria-label="Strikethrough">
+              <s>S</s>
+            </button>
+            <button type="button" className="editor-tool-btn" onClick={toggleHighlight} title="Highlight Selection" aria-label="Highlight">
+              <IconHighlighter size={14} />
+            </button>
+
+            <span style={{ width: '1px', height: '16px', background: 'var(--border-subtle)', margin: '0 4px', flexShrink: 0 }} />
+
+            <button type="button" className={`editor-tool-btn ${activeFormats.unorderedList ? 'active' : ''}`} onClick={() => exec('insertUnorderedList')} title="Bullet List" aria-label="Bullet List">
+              <IconListBullet size={14} />
+            </button>
+            <button type="button" className={`editor-tool-btn ${activeFormats.orderedList ? 'active' : ''}`} onClick={() => exec('insertOrderedList')} title="Numbered List" aria-label="Numbered List">
+              <IconListNumber size={14} />
+            </button>
+            <button type="button" className="editor-tool-btn" onClick={insertChecklist} title="Checklist" aria-label="Checklist">
+              <IconChecklist size={14} />
+            </button>
+            <button type="button" className="editor-tool-btn" onClick={() => exec('formatBlock', '<blockquote>')} title="Blockquote" aria-label="Blockquote">
+              <IconQuote size={14} />
+            </button>
+            <button type="button" className="editor-tool-btn" onClick={() => exec('formatBlock', '<pre>')} title="Code Block" aria-label="Code Block">
+              <IconCode size={14} />
+            </button>
+            <button type="button" className={`editor-tool-btn ${isLinkInputOpen ? 'active' : ''}`} onClick={handleOpenLinkInput} title="Insert Link" aria-label="Insert Link">
+              <IconLink size={14} />
+            </button>
+
+            <span style={{ width: '1px', height: '16px', background: 'var(--border-subtle)', margin: '0 4px', flexShrink: 0 }} />
+
+            <button type="button" className="editor-tool-btn" onClick={() => exec('undo')} title="Undo" aria-label="Undo">
+              <IconUndo size={14} />
+            </button>
+            <button type="button" className="editor-tool-btn" onClick={() => exec('redo')} title="Redo" aria-label="Redo">
+              <IconRedo size={14} />
+            </button>
+
+            <span style={{ width: '1px', height: '16px', background: 'var(--border-subtle)', margin: '0 4px', flexShrink: 0 }} />
+
+            <button type="button" className="editor-tool-btn" onClick={() => triggerFileUpload('image')} title="Attach Image" aria-label="Attach Image">
+              <IconImage size={14} />
+            </button>
+            <button type="button" className="editor-tool-btn" onClick={() => triggerFileUpload('pdf')} title="Attach PDF" aria-label="Attach PDF">
+              <IconFileUp size={14} />
+            </button>
+          </div>
+
+          {/* Inline Link Input Popover */}
+          {isLinkInputOpen && (
+            <form
+              onSubmit={handleApplyLink}
+              style={{
+                position: 'absolute',
+                top: '44px',
+                left: isMobileView ? '12px' : '24px',
+                zIndex: 40,
+                background: 'var(--bg-surface)',
+                border: '1px solid var(--border-medium)',
+                borderRadius: 'var(--radius-md)',
+                padding: '8px 10px',
+                boxShadow: 'var(--shadow-md)',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px'
+              }}
+            >
+              <input
+                type="url"
+                autoFocus
+                className="input"
+                value={linkUrlInput}
+                onChange={e => setLinkUrlInput(e.target.value)}
+                placeholder="https://example.com"
+                style={{ width: '220px', padding: '5px 10px', fontSize: '0.78rem' }}
+              />
+              <button type="submit" className="btn btn-primary btn-sm" style={{ minHeight: '28px', padding: '2px 10px' }}>
+                Apply
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" style={{ minHeight: '28px', padding: '2px 8px' }} onClick={() => setIsLinkInputOpen(false)}>
+                Cancel
+              </button>
+            </form>
+          )}
         </div>
       )}
 
-      {/* Scrollable Document Canvas */}
+      {/* Ergonomic Scrollable Document Canvas (max-width: 780px centered) */}
       <div
         className="editor-scroll-body"
         style={{
           flex: 1,
           overflowY: 'auto',
           WebkitOverflowScrolling: 'touch',
-          padding: isMobileView ? '0' : '36px 14% 60px 14%',
+          padding: isMobileView ? '0' : '28px 32px 64px 32px',
           background: isMobileView ? 'var(--bg-surface)' : 'var(--bg-canvas)'
         }}
       >
-        {/* Document Sheet Card */}
         <div
-          className="document-paper"
+          className="document-paper paper-highlight"
           style={{
             background: 'var(--bg-surface)',
             border: isMobileView ? 'none' : '1px solid var(--border-subtle)',
             borderRadius: isMobileView ? 0 : 'var(--radius-card)',
-            padding: isMobileView ? '16px 16px 90px 16px' : '40px 48px',
-            boxShadow: isMobileView ? 'none' : 'var(--shadow-md)',
-            minHeight: isMobileView ? '100%' : '600px',
+            padding: isMobileView ? '18px 16px 96px 16px' : '36px 44px',
+            minHeight: isMobileView ? '100%' : '560px',
             display: 'flex',
             flexDirection: 'column',
+            gap: '20px',
             width: '100%',
-            maxWidth: isMobileView ? '100%' : '840px',
+            maxWidth: isMobileView ? '100%' : '780px',
             margin: isMobileView ? '0' : '0 auto'
           }}
         >
-          {/* Subtle Mobile Breadcrumb hint */}
+          {/* Mobile subtle breadcrumb */}
           {isMobileView && breadcrumbs.length > 1 && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.74rem', color: 'var(--text-tertiary)', marginBottom: '8px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: '0.72rem', color: 'var(--text-secondary)', overflowX: 'auto', whiteSpace: 'nowrap' }}>
               {breadcrumbs.map((crumb, idx) => (
                 <React.Fragment key={crumb.id || 'root'}>
                   {idx > 0 && <span style={{ opacity: 0.5 }}>/</span>}
-                  <span style={{ fontWeight: idx === breadcrumbs.length - 1 ? 600 : 400, color: idx === breadcrumbs.length - 1 ? 'var(--text-secondary)' : 'inherit' }}>
+                  <span style={{ fontWeight: idx === breadcrumbs.length - 1 ? 600 : 400, color: idx === breadcrumbs.length - 1 ? 'var(--text-main)' : 'inherit' }}>
                     {crumb.title}
                   </span>
                 </React.Fragment>
@@ -404,228 +533,239 @@ export const RichEditor: React.FC<RichEditorProps> = ({
             </div>
           )}
 
-          {/* Note Title Input */}
-          <input
-            type="text"
-            className="note-title-input"
-            value={note.title}
-            onChange={handleTitleChange}
-            placeholder="Untitled Note"
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            data-gramm="false"
-            data-enable-grammarly="false"
-            style={{
-              fontSize: isMobileView ? '1.55rem' : '2.1rem',
-              fontWeight: 800,
-              letterSpacing: '-0.02em',
-              lineHeight: 1.25,
-              color: 'var(--text-main)',
-              border: 'none',
-              outline: 'none',
-              background: 'transparent',
-              marginBottom: '6px',
-              width: '100%'
-            }}
-          />
-
-          {/* Date & Metadata */}
-          <div style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)', marginBottom: isMobileView ? '16px' : '24px', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
-            Last modified {new Date(note.updatedAt).toLocaleString()} · Version {note.version}
-          </div>
-
-          {/* Note Tab Switcher: Document vs Improvements & AI Prompts */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              marginBottom: '22px',
-              borderBottom: '1.5px solid var(--border-subtle)',
-              paddingBottom: '2px'
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setEditorTab('content')}
+          {/* Header: Editable Title, Metadata, & Segmented Pill Tabs */}
+          <header style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <input
+              type="text"
+              className="note-title-input"
+              value={note.title}
+              onChange={handleTitleChange}
+              readOnly={note.isDeleted}
+              placeholder="Untitled Note"
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              data-gramm="false"
+              data-enable-grammarly="false"
               style={{
-                padding: '8px 16px',
-                background: 'transparent',
+                fontSize: isMobileView ? '1.45rem' : '2rem',
+                fontWeight: 800,
+                letterSpacing: '-0.025em',
+                lineHeight: 1.25,
+                color: 'var(--text-main)',
                 border: 'none',
-                borderBottom: editorTab === 'content' ? '2.5px solid var(--lime-primary)' : '2.5px solid transparent',
-                color: editorTab === 'content' ? 'var(--text-main)' : 'var(--text-secondary)',
-                fontWeight: editorTab === 'content' ? 800 : 600,
-                fontSize: '0.86rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                marginBottom: '-2px',
-                transition: 'all 0.15s ease'
+                outline: 'none',
+                background: 'transparent',
+                width: '100%'
               }}
-            >
-              <span>📝</span> Note Document
-            </button>
+            />
 
-            <button
-              type="button"
-              onClick={() => setEditorTab('improvements')}
-              style={{
-                padding: '8px 16px',
-                background: 'transparent',
-                border: 'none',
-                borderBottom: editorTab === 'improvements' ? '2.5px solid var(--lime-primary)' : '2.5px solid transparent',
-                color: editorTab === 'improvements' ? 'var(--text-main)' : 'var(--text-secondary)',
-                fontWeight: editorTab === 'improvements' ? 800 : 600,
-                fontSize: '0.86rem',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-                marginBottom: '-2px',
-                transition: 'all 0.15s ease'
-              }}
-            >
-              <span>⚡</span> Improvements & Prompts
-              {totalPromptsCount > 0 && (
-                <span
-                  className="badge"
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.75rem', color: 'var(--text-secondary)' }}>
+              <span className="tabular-nums">Last edited {formatShortDate(note.updatedAt)}</span>
+              <span aria-hidden="true">·</span>
+              <span className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem' }}>v{note.version}</span>
+            </div>
+
+            {/* Segmented Pill Tab Bar: [ Document ] & [ Improvements & Prompts ] */}
+            <div style={{ paddingTop: '6px' }}>
+              <div
+                role="tablist"
+                aria-label="Note view mode"
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  padding: '4px',
+                  borderRadius: 'var(--radius-pill)',
+                  background: 'var(--bg-surface-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  gap: '4px'
+                }}
+              >
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={editorTab === 'content'}
+                  onClick={() => setEditorTab('content')}
                   style={{
-                    background: pendingPromptsCount > 0 ? 'var(--lime-primary)' : 'var(--bg-surface-subtle)',
-                    color: pendingPromptsCount > 0 ? '#000000' : 'var(--text-secondary)',
-                    fontSize: '0.68rem',
-                    padding: '2px 8px',
-                    fontWeight: 800,
-                    marginLeft: '4px'
+                    padding: '6px 14px',
+                    borderRadius: 'var(--radius-pill)',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '0.78rem',
+                    fontWeight: editorTab === 'content' ? 700 : 500,
+                    background: editorTab === 'content' ? 'var(--lime-primary)' : 'transparent',
+                    color: editorTab === 'content' ? 'var(--text-on-lime)' : 'var(--text-secondary)',
+                    transition: 'all var(--transition-fast)'
                   }}
                 >
-                  {pendingPromptsCount > 0 ? `${pendingPromptsCount} pending` : `${totalPromptsCount}`}
-                </span>
-              )}
-            </button>
-          </div>
+                  Document
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={editorTab === 'improvements'}
+                  onClick={() => setEditorTab('improvements')}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 'var(--radius-pill)',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '0.78rem',
+                    fontWeight: editorTab === 'improvements' ? 700 : 500,
+                    background: editorTab === 'improvements' ? 'var(--lime-primary)' : 'transparent',
+                    color: editorTab === 'improvements' ? 'var(--text-on-lime)' : 'var(--text-secondary)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    transition: 'all var(--transition-fast)'
+                  }}
+                >
+                  <span>Improvements & Prompts</span>
+                  {totalPromptsCount > 0 && (
+                    <span
+                      className="tabular-nums"
+                      style={{
+                        fontSize: '0.68rem',
+                        padding: '1px 7px',
+                        borderRadius: 'var(--radius-pill)',
+                        background: editorTab === 'improvements' ? 'rgba(12, 17, 14, 0.14)' : 'var(--bg-surface)',
+                        color: editorTab === 'improvements' ? 'var(--text-on-lime)' : 'var(--text-secondary)',
+                        fontWeight: 600
+                      }}
+                    >
+                      {pendingPromptsCount > 0 ? `${pendingPromptsCount} pending` : totalPromptsCount}
+                    </span>
+                  )}
+                </button>
+              </div>
+            </div>
+          </header>
 
           {editorTab === 'improvements' ? (
             <ImprovementPromptsTab note={note} onUpdateNote={onUpdateNote} isMobile={isMobileView} />
           ) : (
             <>
+              {/* Rich Content Body */}
+              <div
+                ref={bodyRef}
+                contentEditable={!note.isDeleted}
+                suppressContentEditableWarning
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+                data-gramm="false"
+                data-enable-grammarly="false"
+                className="note-rich-body"
+                onInput={handleBodyChange}
+                onKeyUp={refreshActiveFormats}
+                onMouseUp={refreshActiveFormats}
+                style={{
+                  flex: 1,
+                  outline: 'none',
+                  minHeight: '220px'
+                }}
+              />
 
-          {/* Rich Content Body */}
-          <div
-            ref={bodyRef}
-            contentEditable
-            suppressContentEditableWarning
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            data-gramm="false"
-            data-enable-grammarly="false"
-            className="note-rich-body"
-            onInput={handleBodyChange}
-            style={{
-              flex: 1,
-              outline: 'none',
-              fontSize: '1.02rem',
-              lineHeight: 1.75,
-              color: 'var(--text-main)',
-              minHeight: '200px'
-            }}
-          />
-
-          {/* Embedded Binary Media Attachments (Images & Real PDF Canvas) */}
-          {note.assetIds && note.assetIds.length > 0 && (
-            <div className="attachments-list" style={{ marginTop: '36px', display: 'flex', flexDirection: 'column', gap: '24px' }}>
-              <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Attachments & Documents ({note.assetIds.length})
-              </div>
-
-              {note.assetIds.map(assetId => {
-                const asset = loadedAssets.get(assetId);
-                if (!asset) return null;
-                const isPdf = asset.mimeType === 'application/pdf' || asset.filename.endsWith('.pdf');
-                const annotation = (note.mediaAnnotations || []).find(a => a.assetId === assetId);
-
-                return (
-                  <AttachmentItemCard
-                    key={assetId}
-                    asset={asset}
-                    isPdf={isPdf}
-                    annotation={annotation}
-                    isAnnotating={activeAnnotationAssetId === assetId}
-                    onStartAnnotation={() => setActiveAnnotationAssetId(assetId)}
-                    onSaveAnnotation={(anno) => {
-                      onSaveAnnotation(anno);
-                      setActiveAnnotationAssetId(null);
-                    }}
-                    onCloseAnnotation={() => setActiveAnnotationAssetId(null)}
-                    onDelete={() => onDeleteAsset(assetId)}
-                  />
-                );
-              })}
-            </div>
-          )}
-
-          {/* Child Notes (Sub-pages) Section */}
-          <div className="child-notes-section" style={{ marginTop: isMobileView ? '28px' : '48px', paddingTop: '18px', borderTop: '1px solid var(--border-subtle)' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '8px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', minWidth: 0 }}>
-                <IconNote size={15} color="var(--lime-primary)" />
-                <span style={{ whiteSpace: 'nowrap' }}>{isMobileView ? 'Sub-pages' : 'Child Notes & Sub-pages'}</span>
-                <span className="badge badge-lime">{childNotes.length}</span>
-              </div>
-              <button type="button" className="btn btn-sm btn-primary" onClick={onCreateChildNote} style={{ fontSize: '0.78rem', padding: '5px 12px', height: '30px', flexShrink: 0 }}>
-                <IconPlus size={14} />
-                Add Sub-Note
-              </button>
-            </div>
-
-            <div className="child-notes-grid" style={{ display: 'grid', gridTemplateColumns: isMobileView ? '1fr' : 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
-              {childNotes.length === 0 ? (
-                <div style={{ fontSize: '0.8rem', color: 'var(--text-tertiary)', gridColumn: '1/-1', background: 'var(--bg-surface-elevated)', padding: '12px 14px', borderRadius: 'var(--radius-sm)', border: '1px dashed var(--border-subtle)' }}>
-                  No nested child notes. Tap "Add Sub-Note" to nest notes inside this note.
-                </div>
-              ) : (
-                childNotes.map(child => (
-                  <div
-                    key={child.id}
-                    className="child-note-card"
-                    style={{
-                      background: 'var(--bg-surface-elevated)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-sm)',
-                      padding: '12px 14px',
-                      cursor: 'pointer',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      transition: 'all var(--transition-fast)'
-                    }}
-                    onClick={() => onSelectChildNote(child.id)}
-                  >
-                    <div style={{ flex: 1, minWidth: 0, paddingRight: '8px' }}>
-                      <div style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {child.title || 'Untitled Note'}
-                      </div>
-                      <div style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
-                        Modified {new Date(child.updatedAt).toLocaleDateString()}
-                      </div>
-                    </div>
-                    <IconChevronRight size={16} color="var(--text-tertiary)" />
+              {/* Embedded Binary Media Attachments */}
+              {note.assetIds && note.assetIds.length > 0 && (
+                <div className="attachments-list" style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                    Attachments & Documents ({note.assetIds.length})
                   </div>
-                ))
+
+                  {note.assetIds.map(assetId => {
+                    const asset = loadedAssets.get(assetId);
+                    if (!asset) return null;
+                    const isPdf = asset.mimeType === 'application/pdf' || asset.filename.endsWith('.pdf');
+                    const annotation = (note.mediaAnnotations || []).find(a => a.assetId === assetId);
+
+                    return (
+                      <AttachmentItemCard
+                        key={assetId}
+                        asset={asset}
+                        isPdf={isPdf}
+                        annotation={annotation}
+                        isAnnotating={activeAnnotationAssetId === assetId}
+                        onStartAnnotation={() => setActiveAnnotationAssetId(assetId)}
+                        onSaveAnnotation={(anno) => {
+                          onSaveAnnotation(anno);
+                          setActiveAnnotationAssetId(null);
+                        }}
+                        onCloseAnnotation={() => setActiveAnnotationAssetId(null)}
+                        onDelete={() => onDeleteAsset(assetId)}
+                      />
+                    );
+                  })}
+                </div>
               )}
-            </div>
-          </div>
-        </>
-      )}
-    </div>
+
+              {/* Child Notes (Sub-pages) Section */}
+              <div className="child-notes-section" style={{ marginTop: '16px', paddingTop: '20px', borderTop: '1px solid var(--border-subtle)' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px', gap: '8px' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', minWidth: 0 }}>
+                    <IconNote size={15} color="var(--accent-text)" />
+                    <span>{isMobileView ? 'Sub-pages' : 'Child Notes & Sub-pages'}</span>
+                    <span className="badge badge-lime tabular-nums">{childNotes.length}</span>
+                  </div>
+                  {!note.isDeleted && (
+                    <button type="button" className="btn btn-sm btn-primary" onClick={onCreateChildNote} style={{ fontSize: '0.74rem', minHeight: '28px', padding: '3px 12px', flexShrink: 0 }}>
+                      <IconPlus size={13} />
+                      Add Sub-Note
+                    </button>
+                  )}
+                </div>
+
+                <div className="child-notes-grid" style={{ display: 'grid', gridTemplateColumns: isMobileView ? '1fr' : 'repeat(auto-fill, minmax(220px, 1fr))', gap: '10px' }}>
+                  {childNotes.length === 0 ? (
+                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', gridColumn: '1/-1', background: 'var(--bg-surface-elevated)', padding: '12px 14px', borderRadius: 'var(--radius-md)', border: '1px dashed var(--border-medium)' }}>
+                      No nested child notes yet. Click "Add Sub-Note" to nest sub-pages inside this note.
+                    </div>
+                  ) : (
+                    childNotes.map(child => (
+                      <div
+                        key={child.id}
+                        role="button"
+                        tabIndex={0}
+                        className="child-note-card"
+                        style={{
+                          background: 'var(--bg-surface-elevated)',
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: 'var(--radius-card)',
+                          padding: '12px 14px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          transition: 'background-color var(--transition-fast)'
+                        }}
+                        onMouseEnter={e => (e.currentTarget.style.background = 'var(--bg-surface-hover)')}
+                        onMouseLeave={e => (e.currentTarget.style.background = 'var(--bg-surface-elevated)')}
+                        onClick={() => onSelectChildNote(child.id)}
+                        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectChildNote(child.id)}
+                      >
+                        <div style={{ flex: 1, minWidth: 0, paddingRight: '8px' }}>
+                          <div style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {child.title || 'Untitled Note'}
+                          </div>
+                          <div className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                            Edited {formatShortDate(child.updatedAt)}
+                          </div>
+                        </div>
+                        <IconChevronRight size={15} color="var(--text-secondary)" />
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
 };
 
-// Subcomponent for each Image or PDF attachment
 interface AttachmentCardProps {
   asset: StoredAssetRecord;
   isPdf: boolean;
@@ -660,7 +800,6 @@ const AttachmentItemCard: React.FC<AttachmentCardProps> = ({
     return () => URL.revokeObjectURL(objectUrl);
   }, [asset.blob]);
 
-  // Render PDF page to canvas offline
   useEffect(() => {
     if (!isPdf || !pdfCanvasRef.current) return;
     let isMounted = true;
@@ -692,42 +831,41 @@ const AttachmentItemCard: React.FC<AttachmentCardProps> = ({
       style={{
         background: 'var(--bg-surface-elevated)',
         border: '1px solid var(--border-subtle)',
-        borderRadius: 'var(--radius-md)',
+        borderRadius: 'var(--radius-card)',
         overflow: 'hidden'
       }}
     >
-      {/* Attachment Header */}
       <div
         style={{
-          padding: '10px 16px',
-          background: 'var(--bg-surface-subtle)',
+          padding: '10px 14px',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-between'
+          justifyContent: 'space-between',
+          gap: '8px',
+          flexWrap: 'wrap'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-main)' }}>
-          {isPdf ? <IconPdf size={16} /> : <IconImage size={16} />}
-          <span>{asset.filename}</span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-main)', minWidth: 0 }}>
+          {isPdf ? <IconPdf size={16} color="var(--accent-text)" /> : <IconImage size={16} color="var(--accent-text)" />}
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{asset.filename}</span>
           <span className="badge badge-lime">{isPdf ? 'PDF' : 'IMAGE'}</span>
-          <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-            ({Math.round(asset.byteLength / 1024)} KB)
+          <span className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+            {Math.round(asset.byteLength / 1024)} KB
           </span>
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <button type="button" className="btn btn-sm btn-primary" onClick={onStartAnnotation}>
-            <IconPen size={14} />
+          <button type="button" className="btn btn-sm btn-primary" style={{ minHeight: '28px' }} onClick={onStartAnnotation}>
+            <IconPen size={13} />
             Annotate
           </button>
-          <button type="button" className="btn btn-icon btn-sm" onClick={onDelete} style={{ color: 'var(--danger)' }} title="Remove Attachment">
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onDelete} style={{ color: 'var(--danger-text)' }} title="Remove Attachment">
             <IconTrash size={14} />
           </button>
         </div>
       </div>
 
-      {/* Viewer Stage */}
       <div
         className="attachment-stage"
         style={{
@@ -737,7 +875,7 @@ const AttachmentItemCard: React.FC<AttachmentCardProps> = ({
           alignItems: 'center',
           background: 'var(--bg-canvas)',
           padding: '16px',
-          minHeight: '260px',
+          minHeight: '240px',
           overflow: 'auto'
         }}
       >
@@ -748,7 +886,6 @@ const AttachmentItemCard: React.FC<AttachmentCardProps> = ({
             <img src={url} alt={asset.filename} style={{ maxWidth: '100%', height: 'auto', display: 'block' }} onLoad={onImgLoad} />
           )}
 
-          {/* Visual Annotation Overlay */}
           <AnnotationOverlay
             mediaId={asset.id}
             pageIndex={currentPage}
@@ -762,17 +899,17 @@ const AttachmentItemCard: React.FC<AttachmentCardProps> = ({
         </div>
       </div>
 
-      {/* PDF Controls (Offline page navigation & zoom) */}
       {isPdf && (
         <div
           style={{
-            padding: '8px 16px',
+            padding: '8px 14px',
             borderTop: '1px solid var(--border-subtle)',
             background: 'var(--bg-surface)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            gap: '12px'
+            gap: '10px',
+            flexWrap: 'wrap'
           }}
         >
           <button
@@ -783,7 +920,7 @@ const AttachmentItemCard: React.FC<AttachmentCardProps> = ({
           >
             Previous
           </button>
-          <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
+          <span className="tabular-nums" style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary)' }}>
             Page {currentPage} of {totalPages}
           </span>
           <button
@@ -795,12 +932,12 @@ const AttachmentItemCard: React.FC<AttachmentCardProps> = ({
             Next
           </button>
 
-          <span style={{ width: '1px', height: '16px', background: 'var(--border-subtle)', margin: '0 4px' }} />
+          <span style={{ width: '1px', height: '16px', background: 'var(--border-subtle)', margin: '0 2px' }} />
 
           <button type="button" className="btn btn-icon btn-sm" onClick={() => setZoom(z => Math.max(0.5, z - 0.25))} title="Zoom Out">
             <IconZoomOut size={14} />
           </button>
-          <span style={{ fontSize: '0.78rem', color: 'var(--text-tertiary)' }}>{Math.round(zoom * 100)}%</span>
+          <span className="tabular-nums" style={{ fontFamily: 'var(--font-mono)', fontSize: '0.74rem', color: 'var(--text-secondary)' }}>{Math.round(zoom * 100)}%</span>
           <button type="button" className="btn btn-icon btn-sm" onClick={() => setZoom(z => Math.min(2.0, z + 0.25))} title="Zoom In">
             <IconZoomIn size={14} />
           </button>

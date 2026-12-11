@@ -1,10 +1,30 @@
 import React, { useState } from 'react';
-import { Item, Asset, MediaAnnotationRecord, GitHubCredential, ConsistencyVault } from '@smartnotes/shared';
+import { Item, MediaAnnotationRecord, GitHubCredential, ConsistencyVault } from '@smartnotes/shared';
+import { formatShortDate, formatShortDateTime } from '../../utils/dateFormat';
+import { isSampleOrPrototypeItem } from '../../sampleData';
 import {
-  IconFolder, IconNote, IconSearch, IconPin, IconSettings,
-  IconPlus, IconBack, IconSync, IconChevronRight, IconImage, IconPdf,
-  IconPen, IconTrash, IconUndo, IconChecklist, IconListBullet, IconQuote,
-  IconGitHub, IconKey, IconTarget, IconFlame
+  IconFolder,
+  IconFolderPlus,
+  IconFilePlus,
+  IconNote,
+  IconSearch,
+  IconClock,
+  IconSettings,
+  IconPlus,
+  IconBack,
+  IconChevronRight,
+  IconTrash,
+  IconRestore,
+  IconGitHub,
+  IconKey,
+  IconTarget,
+  IconFlame,
+  IconPin,
+  IconMore,
+  IconFolderInput,
+  IconSliders,
+  IconCheckCircle,
+  IconClose
 } from '../icons/Icons';
 import { RichEditor } from '../editor/RichEditor';
 import { GitHubTokenManager } from '../github/GitHubTokenManager';
@@ -18,6 +38,7 @@ export interface AndroidAppViewProps {
   localSaveState: 'saving' | 'saved' | 'error';
   cloudSyncState: 'synced' | 'pending' | 'offline' | 'conflict';
   githubCredentials?: GitHubCredential[];
+  consistencyStreak?: number;
   onSelectNote: (id: string) => void;
   onUpdateNote: (updated: Partial<Item>) => void;
   onCreateNote: (parentId?: string | null) => void;
@@ -37,6 +58,12 @@ export interface AndroidAppViewProps {
   onDeleteGitHubCredential?: (id: string) => Promise<void>;
   onSyncConsistencyVault?: (vault: ConsistencyVault) => void;
   onDeleteItem?: (id: string) => void;
+  onTogglePin?: (id: string) => void;
+  onRenameFolder?: (id: string) => void;
+  onMoveItem?: (id: string) => void;
+  onRestoreItem?: (id: string) => void;
+  onPermanentDeleteItem?: (id: string) => void;
+  onEmptyTrash?: () => void;
 }
 
 export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
@@ -47,6 +74,7 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
   localSaveState,
   cloudSyncState,
   githubCredentials = [],
+  consistencyStreak = 0,
   onSelectNote,
   onUpdateNote,
   onCreateNote,
@@ -59,18 +87,31 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
   onSaveGitHubCredential,
   onDeleteGitHubCredential,
   onSyncConsistencyVault,
-  onDeleteItem
+  onDeleteItem,
+  onTogglePin,
+  onRenameFolder,
+  onMoveItem,
+  onRestoreItem,
+  onPermanentDeleteItem,
+  onEmptyTrash
 }) => {
-  const [activeTab, setActiveTab] = useState<'library' | 'search' | 'recent' | 'settings'>('library');
+  const [activeTab, setActiveTab] = useState<'library' | 'search' | 'recent' | 'trash'>('library');
   const [currentFolderId, setCurrentFolderId] = useState<string | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState<boolean>(false);
   const [isGitHubOpen, setIsGitHubOpen] = useState<boolean>(false);
   const [isConsistencyOpen, setIsConsistencyOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [actionSheetItem, setActionSheetItem] = useState<Item | null>(null);
 
-  const activeNotes = items.filter(i => i.kind === 'note' && !i.isDeleted);
+  const cleanItems = items.filter(i => !isSampleOrPrototypeItem(i));
+  const activeNotes = cleanItems.filter(i => i.kind === 'note' && !i.isDeleted);
+  const activeFolders = cleanItems.filter(i => i.kind === 'folder' && !i.isDeleted);
   const pinnedNotes = activeNotes.filter(n => n.isPinned);
-  const recentNotes = [...activeNotes].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 10);
+  const trashedItems = cleanItems.filter(i => i.isDeleted).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  const recentNotes = [...activeNotes].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12);
+
+  const isNoteChildOfNote = (n: Item): boolean =>
+    Boolean(n.parentId && cleanItems.some(p => p.id === n.parentId && p.kind === 'note'));
 
   const openNoteInEditor = (noteId: string) => {
     onSelectNote(noteId);
@@ -81,11 +122,11 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
     setIsEditorOpen(false);
   };
 
-  // Full-screen GitHub Tokens view on Android
+  // Full-screen GitHub Tokens view
   if (isGitHubOpen) {
     return (
       <div className="android-fullscreen-github" style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
-        <div
+        <header
           style={{
             height: '52px',
             padding: '0 12px',
@@ -93,17 +134,18 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
-            gap: '12px'
+            gap: '10px',
+            flexShrink: 0
           }}
         >
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => setIsGitHubOpen(false)} aria-label="Back to Settings">
+          <button type="button" className="btn btn-ghost btn-icon" onClick={() => setIsGitHubOpen(false)} aria-label="Back">
             <IconBack size={18} />
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
             <IconGitHub size={18} />
-            <span style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>GitHub Tokens Vault</span>
+            <span style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text-main)' }}>GitHub Tokens Vault</span>
           </div>
-        </div>
+        </header>
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           <GitHubTokenManager
             credentials={githubCredentials}
@@ -115,11 +157,11 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
     );
   }
 
-  // Full-screen Consistency Tracker on Android
+  // Full-screen Consistency Tracker view
   if (isConsistencyOpen) {
     return (
       <div className="android-fullscreen-consistency" style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
-        <div
+        <header
           style={{
             height: '52px',
             padding: '0 12px',
@@ -127,17 +169,18 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
-            gap: '12px'
+            gap: '10px',
+            flexShrink: 0
           }}
         >
-          <button type="button" className="btn btn-icon btn-sm" onClick={() => setIsConsistencyOpen(false)} aria-label="Back">
+          <button type="button" className="btn btn-ghost btn-icon" onClick={() => setIsConsistencyOpen(false)} aria-label="Back">
             <IconBack size={18} />
           </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <IconTarget size={18} color="var(--lime-primary)" />
-            <span style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-main)' }}>Consistency Tracker</span>
+            <IconFlame size={18} color="var(--warning)" />
+            <span style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--text-main)' }}>Consistency Tracker</span>
           </div>
-        </div>
+        </header>
         <div style={{ flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}>
           <ConsistencyWorkspace onSyncVault={onSyncConsistencyVault} />
         </div>
@@ -145,59 +188,64 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
     );
   }
 
-  // Full-screen note editor on Android
+  // Full-screen Note Editor on Android
   if (isEditorOpen && selectedNote) {
     return (
-      <div className="android-fullscreen-editor" style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)' }}>
-        {/* Android Top Action Bar */}
-        <div
+      <div className="android-fullscreen-editor" style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-surface)' }}>
+        <header
           style={{
             height: '52px',
-            padding: '0 12px',
+            padding: '0 10px',
             background: 'var(--bg-surface)',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between'
+            justifyContent: 'space-between',
+            flexShrink: 0
           }}
         >
-          <button type="button" className="btn btn-icon btn-sm" onClick={handleBackFromEditor} aria-label="Back to Library">
-            <IconBack size={18} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <button type="button" className="btn btn-ghost btn-icon" onClick={handleBackFromEditor} aria-label="Back to Library" style={{ width: '40px', height: '40px' }}>
+              <IconBack size={18} />
+            </button>
+            <span className={`badge ${localSaveState === 'saving' ? 'badge-syncing' : 'badge-synced'}`} style={{ fontSize: '0.7rem' }}>
+              <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: localSaveState === 'saving' ? 'var(--warning)' : 'var(--synced)' }} />
+              {localSaveState === 'saving' ? 'Saving' : 'Saved'}
+            </span>
+          </div>
 
-          <span className="badge badge-lime" style={{ fontSize: '0.74rem' }}>
-            {localSaveState === 'saving' ? 'Saving...' : 'Saved Locally'}
-          </span>
-
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            {onDeleteItem && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            {onTogglePin && (
               <button
                 type="button"
-                className="btn btn-icon btn-sm"
+                className="btn btn-ghost btn-icon"
                 style={{
-                  color: 'var(--danger, #ef4444)',
-                  borderColor: 'rgba(239, 68, 68, 0.25)',
-                  width: '32px',
-                  height: '32px',
-                  padding: 0
+                  width: '40px',
+                  height: '40px',
+                  color: selectedNote.isPinned ? 'var(--accent-text)' : 'var(--text-secondary)',
+                  background: selectedNote.isPinned ? 'var(--accent-soft-bg)' : 'transparent'
                 }}
-                onClick={() => {
-                  onDeleteItem(selectedNote.id);
-                  handleBackFromEditor();
-                }}
-                title="Delete Note"
-                aria-label="Delete Note"
+                onClick={() => onTogglePin(selectedNote.id)}
+                aria-label={selectedNote.isPinned ? 'Unpin note' : 'Pin note'}
               >
-                <IconTrash size={16} />
+                <IconPin size={17} />
               </button>
             )}
-            <button type="button" className="btn btn-sm btn-primary" onClick={handleBackFromEditor}>
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              style={{ width: '40px', height: '40px' }}
+              onClick={() => setActionSheetItem(selectedNote)}
+              aria-label="More note actions"
+            >
+              <IconMore size={18} />
+            </button>
+            <button type="button" className="btn btn-sm btn-primary" onClick={handleBackFromEditor} style={{ minHeight: '34px', padding: '0 14px' }}>
               Done
             </button>
           </div>
-        </div>
+        </header>
 
-        {/* Editor Body */}
         <div style={{ flex: 1, overflow: 'hidden' }}>
           <RichEditor
             note={selectedNote}
@@ -208,7 +256,7 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
             onUpdateNote={onUpdateNote}
             onNavigateBreadcrumb={(id) => {
               if (id) {
-                const target = items.find(i => i.id === id);
+                const target = cleanItems.find(i => i.id === id);
                 if (target?.kind === 'note') onSelectNote(id);
                 else {
                   setCurrentFolderId(id);
@@ -228,25 +276,43 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
               onDeleteItem(id);
               handleBackFromEditor();
             } : undefined}
+            onTogglePin={onTogglePin}
+            onMoveNote={onMoveItem}
+            onRestoreNote={onRestoreItem}
             isMobile={true}
           />
         </div>
+
+        {/* Overflow Action Sheet Modal inside editor if triggered */}
+        {actionSheetItem && (
+          <MobileActionSheet
+            item={actionSheetItem}
+            onClose={() => setActionSheetItem(null)}
+            onTogglePin={onTogglePin}
+            onRenameFolder={onRenameFolder}
+            onMoveItem={onMoveItem}
+            onDeleteItem={(id) => {
+              onDeleteItem?.(id);
+              handleBackFromEditor();
+            }}
+          />
+        )}
       </div>
     );
   }
 
-  // Current folder items
-  const folderItems = currentFolderId ? items.find(i => i.id === currentFolderId) : null;
-  const subfoldersInCurrent = items.filter(i => i.kind === 'folder' && i.parentId === currentFolderId && !i.isDeleted);
-  const notesInCurrent = items.filter(i => i.kind === 'note' && i.parentId === currentFolderId && !i.isDeleted);
+  // Folder context
+  const currentFolder = currentFolderId ? cleanItems.find(i => i.id === currentFolderId) : null;
+  const subfoldersInCurrent = cleanItems.filter(i => i.kind === 'folder' && i.parentId === currentFolderId && !i.isDeleted);
+  const notesInCurrent = cleanItems.filter(i => i.kind === 'note' && i.parentId === currentFolderId && !i.isDeleted);
 
   return (
     <div className="android-fullscreen-app" style={{ width: '100vw', height: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--bg-canvas)', position: 'relative', overflow: 'hidden' }}>
-      {/* Top App Bar */}
+      {/* Top 56px App Bar */}
       <header
         style={{
           height: '56px',
-          padding: '0 16px',
+          padding: '0 14px',
           background: 'var(--bg-surface)',
           borderBottom: '1px solid var(--border-subtle)',
           display: 'flex',
@@ -255,519 +321,851 @@ export const AndroidAppView: React.FC<AndroidAppViewProps> = ({
           flexShrink: 0
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          {currentFolderId && (
-            <button type="button" className="btn btn-icon btn-sm" onClick={() => setCurrentFolderId(null)} aria-label="Back">
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+          {activeTab === 'library' && currentFolderId ? (
+            <button
+              type="button"
+              className="btn btn-ghost btn-icon"
+              style={{ width: '40px', height: '40px' }}
+              onClick={() => setCurrentFolderId(currentFolder?.parentId ?? null)}
+              aria-label="Back to parent folder"
+            >
               <IconBack size={18} />
             </button>
+          ) : (
+            <div
+              style={{
+                width: '28px',
+                height: '28px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--lime-primary)',
+                color: 'var(--text-on-lime)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <IconNote size={15} />
+            </div>
           )}
-          <h1 style={{ fontSize: '1.2rem', fontWeight: 800, color: 'var(--text-main)', letterSpacing: '-0.02em' }}>
-            {currentFolderId ? (folderItems?.title || 'Folder') : 'Smart Notes'}
+
+          {activeTab === 'library' && currentFolder?.color && (
+            <span style={{ width: '9px', height: '9px', borderRadius: '50%', background: currentFolder.color, flexShrink: 0 }} />
+          )}
+
+          <h1 style={{ fontSize: '1.08rem', fontWeight: 700, color: 'var(--text-main)', letterSpacing: '-0.02em', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {activeTab === 'library'
+              ? (currentFolder?.title || 'Smart Notes')
+              : activeTab === 'search'
+                ? 'Search'
+                : activeTab === 'recent'
+                  ? 'Recent Notes'
+                  : 'Trash'}
           </h1>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <button
-            type="button"
-            className="btn btn-icon btn-sm"
-            onClick={() => setIsConsistencyOpen(true)}
-            aria-label="Consistency Tracker"
-            title="Open Consistency Tracker"
-            style={{ color: 'var(--lime-primary)' }}
-          >
-            <IconTarget size={18} />
-          </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flexShrink: 0 }}>
           <span
-            className={`badge ${cloudSyncState === 'synced' ? 'badge-lime' : ''}`}
-            style={{ fontSize: '0.7rem', padding: '3px 8px' }}
-            title={cloudSyncState === 'synced' ? 'Connected to Cloud' : 'Offline / Syncing'}
+            className={`badge ${cloudSyncState === 'synced' ? 'badge-synced' : cloudSyncState === 'pending' ? 'badge-syncing' : 'badge-offline'}`}
+            style={{ fontSize: '0.68rem', padding: '3px 8px' }}
           >
             <span
+              className={cloudSyncState === 'pending' ? 'pulse-dot' : undefined}
               style={{
                 width: '6px',
                 height: '6px',
                 borderRadius: '50%',
-                background: cloudSyncState === 'synced' ? 'var(--lime-primary)' : cloudSyncState === 'pending' ? 'var(--warning)' : 'var(--text-tertiary)',
-                marginRight: '2px'
+                background: cloudSyncState === 'synced' ? 'var(--synced)' : cloudSyncState === 'pending' ? 'var(--warning)' : 'var(--offline-text)'
               }}
             />
-            {cloudSyncState === 'synced' ? 'Synced' : cloudSyncState === 'pending' ? 'Syncing...' : 'Local'}
+            {cloudSyncState === 'synced' ? 'Synced' : cloudSyncState === 'pending' ? 'Syncing' : 'Local'}
           </span>
-          <button type="button" className="btn btn-icon btn-sm" onClick={onOpenSettings} aria-label="Settings">
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            style={{ width: '40px', height: '40px' }}
+            onClick={() => setIsConsistencyOpen(true)}
+            aria-label="Open Consistency Tracker"
+            title="Consistency Tracker"
+          >
+            <IconTarget size={18} color="var(--warning)" />
+          </button>
+
+          <button
+            type="button"
+            className="btn btn-ghost btn-icon"
+            style={{ width: '40px', height: '40px' }}
+            onClick={onOpenSettings}
+            aria-label="Settings"
+          >
             <IconSettings size={18} />
           </button>
         </div>
       </header>
 
-      {/* Main Screen Content Area */}
-      <main style={{ flex: 1, overflowY: 'auto', padding: '16px 16px 90px 16px' }}>
-        {/* SCREEN 1: LIBRARY / FOLDER VIEW */}
+      {/* Main Scroll Area with Safe Bottom Padding for Glass Dock + FAB */}
+      <main style={{ flex: 1, overflowY: 'auto', padding: '16px 16px 110px 16px' }}>
+        {/* SCREEN 1: LIBRARY */}
         {activeTab === 'library' && (
-          <div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
             {!currentFolderId && (
               <>
-                {/* Stats Accent Card */}
-                <div
-                  className="stat-accent-card"
+                {/* Hero Vault Card */}
+                <section
+                  className="paper-highlight"
                   style={{
                     background: 'var(--card-dark-accent)',
                     color: 'var(--card-dark-text)',
                     borderRadius: 'var(--radius-card)',
-                    padding: '18px 20px',
-                    marginBottom: '18px',
+                    padding: '18px',
                     display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    boxShadow: 'var(--shadow-md)'
+                    flexDirection: 'column',
+                    gap: '12px'
                   }}
                 >
-                  <div>
-                    <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--lime-primary)', textTransform: 'uppercase' }}>
-                      {cloudSyncState === 'synced' ? 'Cloud Synced Library' : cloudSyncState === 'pending' ? 'Syncing with Cloud...' : 'Personal Library'}
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+                    <div>
+                      <span style={{ fontSize: '0.68rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.06em', color: '#96A89A' }}>
+                        Local Vault
+                      </span>
+                      <div className="tabular-nums" style={{ fontSize: '1.35rem', fontWeight: 800, marginTop: '2px' }}>
+                        {activeNotes.length} Notes · {activeFolders.length} Folders
+                      </div>
                     </div>
-                    <div style={{ fontSize: '1.5rem', fontWeight: 800, marginTop: '2px' }}>
-                      {activeNotes.length} Notes
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setIsConsistencyOpen(true)}
+                      style={{
+                        border: 'none',
+                        padding: '5px 10px',
+                        borderRadius: 'var(--radius-pill)',
+                        background: 'rgba(245, 158, 11, 0.16)',
+                        color: '#FBBF24',
+                        fontFamily: 'var(--font-mono)',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '4px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <IconFlame size={13} color="#FBBF24" />
+                      <span className="tabular-nums">{consistencyStreak}d Streak</span>
+                    </button>
                   </div>
-                  <span className={`badge ${cloudSyncState === 'synced' ? 'badge-lime' : ''}`}>
-                    {cloudSyncState === 'synced' ? 'Cloud Connected' : '100% On-Device'}
-                  </span>
-                </div>
 
-                {/* Pinned Notes Carousel */}
-                {pinnedNotes.length > 0 && (
-                  <div style={{ marginBottom: '20px' }}>
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-tertiary)', marginBottom: '8px' }}>
-                      Pinned Notes
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', paddingTop: '8px', borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '0.74rem', color: '#B9F32A', fontWeight: 600 }}>
+                      <IconCheckCircle size={14} color="#B9F32A" />
+                      <span>{cloudSyncState === 'synced' ? 'Saved locally · Cloud Synced' : 'Saved on this device'}</span>
                     </div>
-                    <div style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '4px' }}>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsGitHubOpen(true)}
+                      style={{
+                        border: '1px solid rgba(255,255,255,0.15)',
+                        background: 'rgba(255,255,255,0.06)',
+                        color: '#F4F7F4',
+                        padding: '4px 10px',
+                        borderRadius: 'var(--radius-pill)',
+                        fontSize: '0.72rem',
+                        fontWeight: 600,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: '5px',
+                        cursor: 'pointer'
+                      }}
+                    >
+                      <IconKey size={12} color="#B9F32A" />
+                      <span>GitHub Vault ({githubCredentials.length})</span>
+                    </button>
+                  </div>
+                </section>
+
+                {/* Horizontal Pinned Notes Carousel */}
+                {pinnedNotes.length > 0 && (
+                  <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                      <h2 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>Pinned Notes</h2>
+                      <span className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>{pinnedNotes.length} pinned</span>
+                    </div>
+                    <div className="no-scrollbar" style={{ display: 'flex', gap: '10px', overflowX: 'auto', paddingBottom: '4px' }}>
                       {pinnedNotes.map(p => (
-                        <div
+                        <article
                           key={p.id}
-                          className="android-pinned-card"
                           style={{
-                            minWidth: '150px',
+                            width: '220px',
+                            flexShrink: 0,
                             background: 'var(--bg-surface)',
-                            border: '1px solid var(--border-medium)',
-                            borderRadius: 'var(--radius-md)',
-                            padding: '12px 14px',
+                            border: '1px solid var(--accent-soft-border)',
+                            borderRadius: 'var(--radius-card)',
+                            padding: '14px',
                             cursor: 'pointer',
-                            flexShrink: 0
+                            display: 'flex',
+                            flexDirection: 'column',
+                            justifyContent: 'space-between',
+                            gap: '8px'
                           }}
                           onClick={() => openNoteInEditor(p.id)}
                         >
-                          <div style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                            {p.title || 'Untitled'}
+                          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '6px' }}>
+                            <h3 style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--text-main)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {p.title || 'Untitled Note'}
+                            </h3>
+                            <IconPin size={13} color="var(--accent-text)" />
                           </div>
-                          <div style={{ fontSize: '0.7rem', color: 'var(--lime-primary)', fontWeight: 700, marginTop: '4px' }}>
-                            PINNED
-                          </div>
-                        </div>
+                          <p style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', margin: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                            {p.plainText || 'No content yet...'}
+                          </p>
+                          <span className="tabular-nums" style={{ fontSize: '0.68rem', color: 'var(--text-secondary)' }}>
+                            {formatShortDate(p.updatedAt)}
+                          </span>
+                        </article>
                       ))}
                     </div>
-                  </div>
+                  </section>
                 )}
               </>
             )}
 
-            {/* Folders List */}
-            <div style={{ marginBottom: '20px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-tertiary)' }}>
+            {/* Folders Section */}
+            <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <h2 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
                   {currentFolderId ? 'Subfolders' : 'Folders'}
-                </span>
-                <button type="button" className="btn btn-sm" onClick={() => onCreateFolder(currentFolderId)} style={{ fontSize: '0.75rem', padding: '3px 10px', minHeight: '26px' }}>
-                  + Folder
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onCreateFolder(currentFolderId)}
+                  style={{ minHeight: '34px', padding: '0 12px', fontSize: '0.74rem' }}
+                >
+                  <IconFolderPlus size={14} color="var(--accent-text)" />
+                  Folder
                 </button>
               </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {subfoldersInCurrent.map(f => {
-                  const count = items.filter(i => i.parentId === f.id && !i.isDeleted).length;
-                  return (
-                    <div
-                      key={f.id}
-                      className="android-folder-card"
-                      style={{
-                        background: 'var(--bg-surface)',
-                        border: '1px solid var(--border-subtle)',
-                        borderRadius: 'var(--radius-md)',
-                        padding: '12px 16px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '10px',
-                        cursor: 'pointer'
-                      }}
-                      onClick={() => setCurrentFolderId(f.id)}
-                    >
-                      <IconFolder size={18} color="var(--lime-primary)" />
-                      <span style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-main)', flex: 1 }}>{f.title}</span>
-                      <span className="badge">{count}</span>
-                      <IconChevronRight size={16} color="var(--text-tertiary)" />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+              {subfoldersInCurrent.length === 0 ? (
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', padding: '12px 14px', borderRadius: 'var(--radius-card)', background: 'var(--bg-surface)', border: '1px dashed var(--border-medium)' }}>
+                  {currentFolderId ? 'No subfolders inside this folder.' : 'No root folders created yet.'}
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {subfoldersInCurrent.map(f => {
+                    const fColor = f.color || '#34D399';
+                    const childNoteCount = cleanItems.filter(i => i.parentId === f.id && i.kind === 'note' && !i.isDeleted).length;
+                    const childFolderCount = cleanItems.filter(i => i.parentId === f.id && i.kind === 'folder' && !i.isDeleted).length;
+                    return (
+                      <div
+                        key={f.id}
+                        style={{
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: 'var(--radius-card)',
+                          padding: '10px 8px 10px 14px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '10px',
+                          cursor: 'pointer'
+                        }}
+                        onClick={() => setCurrentFolderId(f.id)}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                          <div
+                            style={{
+                              width: '38px',
+                              height: '38px',
+                              borderRadius: 'var(--radius-sm)',
+                              background: `${fColor}22`,
+                              color: fColor,
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0
+                            }}
+                          >
+                            <IconFolder size={19} color={fColor} />
+                          </div>
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontWeight: 600, fontSize: '0.88rem', color: 'var(--text-main)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                              {f.title || 'Untitled Folder'}
+                            </div>
+                            <div className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '1px' }}>
+                              {childNoteCount} note{childNoteCount !== 1 ? 's' : ''}
+                              {childFolderCount > 0 ? ` · ${childFolderCount} folder${childFolderCount !== 1 ? 's' : ''}` : ''}
+                            </div>
+                          </div>
+                        </div>
 
-            {/* Notes List */}
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.78rem', fontWeight: 700, textTransform: 'uppercase', color: 'var(--text-tertiary)' }}>
-                  {currentFolderId ? 'Notes in this Folder' : 'Recent Notes'}
-                </span>
-                <button type="button" className="btn btn-sm btn-primary" onClick={() => onCreateNote(currentFolderId)} style={{ fontSize: '0.75rem', padding: '3px 10px', minHeight: '26px' }}>
-                  + Note
-                </button>
-              </div>
-
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-                {notesInCurrent.map(note => (
-                  <div
-                    key={note.id}
-                    className="android-note-card"
-                    style={{
-                      background: 'var(--bg-surface)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '14px 16px',
-                      cursor: 'pointer'
-                    }}
-                    onClick={() => openNoteInEditor(note.id)}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                      <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)', flex: 1 }}>{note.title || 'Untitled'}</div>
-                      {onDeleteItem && (
                         <button
                           type="button"
-                          className="btn btn-icon btn-sm"
-                          style={{
-                            width: '26px',
-                            height: '26px',
-                            padding: 0,
-                            border: 'none',
-                            background: 'transparent',
-                            color: 'var(--text-tertiary)'
-                          }}
+                          className="btn btn-ghost btn-icon"
+                          style={{ width: '40px', height: '40px' }}
                           onClick={(e) => {
                             e.stopPropagation();
-                            onDeleteItem(note.id);
+                            setActionSheetItem(f);
                           }}
-                          title="Delete Note"
-                          aria-label="Delete Note"
+                          aria-label="Folder options"
                         >
-                          <IconTrash size={14} />
+                          <IconMore size={18} />
                         </button>
-                      )}
-                    </div>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '2px', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                      {note.plainText?.slice(0, 80) || 'Empty note...'}
-                    </div>
-                    <div style={{ fontSize: '0.68rem', color: 'var(--text-tertiary)', marginTop: '6px' }}>
-                      {new Date(note.updatedAt).toLocaleDateString()}
-                    </div>
-                  </div>
-                ))}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+
+            {/* Notes Section */}
+            <section style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <h2 style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                  {currentFolderId ? 'Notes in Folder' : 'Root Notes'}
+                </h2>
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => onCreateNote(currentFolderId)}
+                  style={{ minHeight: '34px', padding: '0 12px', fontSize: '0.74rem' }}
+                >
+                  <IconFilePlus size={14} color="var(--accent-text)" />
+                  Note
+                </button>
               </div>
-            </div>
+
+              {notesInCurrent.length === 0 ? (
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', padding: '16px', borderRadius: 'var(--radius-card)', background: 'var(--bg-surface)', border: '1px dashed var(--border-medium)', textAlign: 'center' }}>
+                  No notes at this level. Tap <strong>+</strong> below to create a note.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  {notesInCurrent.map(note => {
+                    const isSubnote = isNoteChildOfNote(note);
+                    const docsCount = note.assetIds?.length || 0;
+                    return (
+                      <article
+                        key={note.id}
+                        style={{
+                          background: 'var(--bg-surface)',
+                          border: '1px solid var(--border-subtle)',
+                          borderRadius: 'var(--radius-card)',
+                          padding: '14px',
+                          cursor: 'pointer',
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: '6px'
+                        }}
+                        onClick={() => openNoteInEditor(note.id)}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: 0 }}>
+                            <h3 style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)', margin: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {note.title || 'Untitled Note'}
+                            </h3>
+                            {note.isPinned && <IconPin size={13} color="var(--accent-text)" />}
+                          </div>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-icon"
+                            style={{ width: '36px', height: '36px', margin: '-6px -6px -6px 0' }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setActionSheetItem(note);
+                            }}
+                            aria-label="Note options"
+                          >
+                            <IconMore size={17} />
+                          </button>
+                        </div>
+
+                        <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: 0, display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                          {note.plainText?.slice(0, 100) || 'No content yet...'}
+                        </p>
+
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: '4px' }}>
+                          <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-secondary)' }}>
+                            {formatShortDate(note.updatedAt)}
+                          </span>
+                          <div style={{ display: 'flex', gap: '4px' }}>
+                            {isSubnote && <span className="badge badge-lime">Sub-note</span>}
+                            {docsCount > 0 && <span className="badge">{docsCount} doc{docsCount > 1 ? 's' : ''}</span>}
+                          </div>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           </div>
         )}
 
         {/* SCREEN 2: SEARCH */}
         {activeTab === 'search' && (
-          <div>
-            <div style={{ position: 'relative', marginBottom: '16px' }}>
-              <span style={{ position: 'absolute', left: '12px', top: '12px', color: 'var(--text-tertiary)' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+              <span style={{ position: 'absolute', left: '14px', color: 'var(--text-secondary)', display: 'flex' }}>
                 <IconSearch size={16} />
               </span>
               <input
                 type="text"
                 autoFocus
+                className="input"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                placeholder="Search notes and documents..."
+                placeholder="Search notes, folders, or prompts..."
                 spellCheck={false}
                 autoCorrect="off"
-                style={{
-                  width: '100%',
-                  padding: '10px 14px 10px 36px',
-                  borderRadius: 'var(--radius-pill)',
-                  border: '1px solid var(--border-medium)',
-                  background: 'var(--bg-surface)',
-                  color: 'var(--text-main)',
-                  fontSize: '0.9rem',
-                  outline: 'none'
-                }}
+                style={{ paddingLeft: '40px', borderRadius: 'var(--radius-pill)', background: 'var(--bg-surface)', minHeight: '44px' }}
               />
             </div>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {activeNotes
-                .filter(n => {
-                  if (!searchQuery.trim()) return false;
-                  const q = searchQuery.toLowerCase();
-                  return (n.title || '').toLowerCase().includes(q) || (n.plainText || '').toLowerCase().includes(q);
-                })
-                .map(n => (
-                  <div
-                    key={n.id}
-                    style={{
-                      background: 'var(--bg-surface)',
-                      border: '1px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-md)',
-                      padding: '12px 16px',
-                      cursor: 'pointer'
-                    }}
-                    onClick={() => openNoteInEditor(n.id)}
-                  >
-                    <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>{n.title || 'Untitled'}</div>
-                    <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
-                      {n.plainText?.slice(0, 90)}
+            {searchQuery.trim() ? (
+              (() => {
+                const q = searchQuery.toLowerCase();
+                const folderMatches = activeFolders.filter(f => (f.title || '').toLowerCase().includes(q));
+                const noteMatches = activeNotes.filter(
+                  n => (n.title || '').toLowerCase().includes(q) || (n.plainText || '').toLowerCase().includes(q)
+                );
+
+                if (folderMatches.length === 0 && noteMatches.length === 0) {
+                  return (
+                    <div style={{ padding: '40px 16px', textAlign: 'center', color: 'var(--text-secondary)' }}>
+                      No folders or notes match "{searchQuery}".
                     </div>
+                  );
+                }
+
+                return (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                    {folderMatches.map(f => (
+                      <div
+                        key={f.id}
+                        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-card)', padding: '12px 14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer' }}
+                        onClick={() => {
+                          setCurrentFolderId(f.id);
+                          setActiveTab('library');
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                          <IconFolder size={17} color={f.color || '#34D399'} />
+                          <span style={{ fontWeight: 600, fontSize: '0.88rem' }}>{f.title}</span>
+                        </div>
+                        <IconChevronRight size={15} color="var(--text-secondary)" />
+                      </div>
+                    ))}
+                    {noteMatches.map(n => (
+                      <div
+                        key={n.id}
+                        style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-card)', padding: '14px', cursor: 'pointer' }}
+                        onClick={() => openNoteInEditor(n.id)}
+                      >
+                        <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>{n.title || 'Untitled Note'}</div>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: '4px' }}>
+                          {n.plainText?.slice(0, 100) || 'No content'}
+                        </div>
+                      </div>
+                    ))}
                   </div>
-                ))}
-            </div>
+                );
+              })()
+            ) : (
+              <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-secondary)', fontSize: '0.84rem' }}>
+                Type keywords to search across all {activeNotes.length} notes and {activeFolders.length} folders.
+              </div>
+            )}
           </div>
         )}
 
         {/* SCREEN 3: RECENT */}
         {activeTab === 'recent' && (
-          <div>
-            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, marginBottom: '14px', color: 'var(--text-main)' }}>Recent Notes</h2>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-              {recentNotes.map(n => (
-                <div
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {recentNotes.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '40px 16px', color: 'var(--text-secondary)' }}>No recent notes yet.</div>
+            ) : (
+              recentNotes.map(n => (
+                <article
                   key={n.id}
                   style={{
                     background: 'var(--bg-surface)',
                     border: '1px solid var(--border-subtle)',
-                    borderRadius: 'var(--radius-md)',
-                    padding: '14px 16px',
-                    cursor: 'pointer'
+                    borderRadius: 'var(--radius-card)',
+                    padding: '14px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '4px'
                   }}
                   onClick={() => openNoteInEditor(n.id)}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                    <div style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)', flex: 1 }}>{n.title || 'Untitled'}</div>
-                    {onDeleteItem && (
-                      <button
-                        type="button"
-                        className="btn btn-icon btn-sm"
-                        style={{
-                          width: '26px',
-                          height: '26px',
-                          padding: 0,
-                          border: 'none',
-                          background: 'transparent',
-                          color: 'var(--text-tertiary)'
-                        }}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onDeleteItem(n.id);
-                        }}
-                        title="Delete Note"
-                        aria-label="Delete Note"
-                      >
-                        <IconTrash size={14} />
-                      </button>
-                    )}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flex: 1, minWidth: 0 }}>
+                      <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {n.title || 'Untitled Note'}
+                      </span>
+                      {n.isPinned && <IconPin size={13} color="var(--accent-text)" />}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-icon"
+                      style={{ width: '36px', height: '36px', margin: '-6px -6px -6px 0' }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActionSheetItem(n);
+                      }}
+                      aria-label="Note options"
+                    >
+                      <IconMore size={17} />
+                    </button>
                   </div>
-                  <div style={{ fontSize: '0.7rem', color: 'var(--text-tertiary)', marginTop: '4px' }}>
-                    Modified {new Date(n.updatedAt).toLocaleString()}
+                  <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>
+                    {n.plainText?.slice(0, 90) || 'No content yet...'}
                   </div>
-                </div>
-              ))}
-            </div>
+                  <div className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Edited {formatShortDateTime(n.updatedAt)}
+                  </div>
+                </article>
+              ))
+            )}
           </div>
         )}
 
-        {/* SCREEN 4: SETTINGS SHORTCUT */}
-        {activeTab === 'settings' && (
-          <div>
-            <h2 style={{ fontSize: '1.1rem', fontWeight: 800, marginBottom: '14px', color: 'var(--text-main)' }}>Settings & Profile</h2>
-            
-            {/* Consistency Tracker Card */}
-            <div style={{ background: 'var(--bg-surface)', border: '1.5px solid var(--lime-primary)', borderRadius: 'var(--radius-md)', padding: '16px', marginBottom: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                <IconTarget size={18} color="var(--lime-primary)" />
-                <span style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-main)' }}>Consistency Tracker</span>
-                <span
-                  style={{
-                    marginLeft: 'auto',
-                    fontSize: '0.72rem',
-                    fontWeight: 800,
-                    padding: '2px 8px',
-                    borderRadius: '999px',
-                    background: 'var(--lime-primary)',
-                    color: 'var(--text-on-lime)'
-                  }}
-                >
-                  Daily Focus
-                </span>
-              </div>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                Start small with progressive focus cycles (5m starter → 10m momentum → 10m deep focus). Track daily streaks and reflections.
-              </p>
-              <button
-                type="button"
-                className="btn btn-sm btn-primary"
-                onClick={() => setIsConsistencyOpen(true)}
+        {/* SCREEN 4: TRASH */}
+        {activeTab === 'trash' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {trashedItems.length > 0 && onEmptyTrash && (
+              <div
                 style={{
+                  padding: '12px 14px',
+                  borderRadius: 'var(--radius-card)',
+                  background: 'var(--danger-bg)',
+                  border: '1px solid var(--danger-border)',
                   display: 'flex',
                   alignItems: 'center',
-                  gap: '6px',
-                  fontWeight: 800,
-                  background: 'var(--lime-primary)',
-                  color: 'var(--text-on-lime)',
-                  border: 'none',
-                  borderRadius: 'var(--radius-pill)',
-                  padding: '8px 16px'
+                  justifyContent: 'space-between',
+                  gap: '10px'
                 }}
               >
-                <IconTarget size={14} />
-                Open Consistency Tracker
-              </button>
-            </div>
+                <span className="tabular-nums" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--danger-text)' }}>
+                  {trashedItems.length} deleted item{trashedItems.length !== 1 ? 's' : ''}
+                </span>
+                <button type="button" className="btn btn-sm btn-danger" onClick={onEmptyTrash}>
+                  Empty Trash
+                </button>
+              </div>
+            )}
 
-            {/* GitHub Accounts & Tokens Card */}
-            <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '16px', marginBottom: '12px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
-                <IconGitHub size={18} />
-                <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)' }}>GitHub Accounts & Tokens</span>
-                <span
+            {trashedItems.length === 0 ? (
+              <div style={{ textAlign: 'center', padding: '48px 16px', color: 'var(--text-secondary)' }}>
+                <IconTrash size={28} style={{ margin: '0 auto 10px auto', opacity: 0.4 }} />
+                <div style={{ fontWeight: 600, color: 'var(--text-main)' }}>Trash is empty</div>
+                <div style={{ fontSize: '0.78rem', marginTop: '4px' }}>Deleted notes and folders will appear here.</div>
+              </div>
+            ) : (
+              trashedItems.map(item => (
+                <article
+                  key={item.id}
                   style={{
-                    marginLeft: 'auto',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    padding: '2px 8px',
-                    borderRadius: '999px',
-                    background: 'rgba(185, 243, 42, 0.15)',
-                    color: 'var(--lime-primary)'
+                    background: 'var(--bg-surface)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-card)',
+                    padding: '14px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px'
                   }}
                 >
-                  {githubCredentials.length} Saved
-                </span>
-              </div>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                Manage personal access tokens, live expiration countdowns, and copy tokens directly on phone.
-              </p>
-              <button
-                type="button"
-                className="btn btn-sm btn-secondary"
-                onClick={() => setIsGitHubOpen(true)}
-                style={{ display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 600 }}
-              >
-                <IconKey size={14} />
-                Open GitHub Tokens Vault
-              </button>
-            </div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                        {item.kind === 'folder' && <IconFolder size={15} color={item.color || '#34D399'} />}
+                        <span style={{ fontWeight: 700, fontSize: '0.9rem', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.title || 'Untitled'}
+                        </span>
+                      </div>
+                      <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', flexShrink: 0 }}>
+                        {formatShortDate(item.updatedAt)}
+                      </span>
+                    </div>
+                    {item.kind === 'note' && (
+                      <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '4px 0 0 0', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+                        {item.plainText?.slice(0, 90) || 'No content...'}
+                      </p>
+                    )}
+                  </div>
 
-            <div style={{ background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '16px', marginBottom: '12px' }}>
-              <div style={{ fontWeight: 700, fontSize: '0.9rem', marginBottom: '6px' }}>Cloud Sync & Account</div>
-              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                Manage cloud backup, light/dark themes, ZIP export, and prototype migrations.
-              </p>
-              <button type="button" className="btn btn-sm btn-primary" onClick={onOpenSettings}>
-                Open Full Settings Panel
-              </button>
-            </div>
+                  <div style={{ display: 'flex', gap: '8px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
+                    {onRestoreItem && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        style={{ flex: 1, minHeight: '40px', color: 'var(--accent-text)' }}
+                        onClick={() => onRestoreItem(item.id)}
+                      >
+                        <IconRestore size={14} />
+                        Restore
+                      </button>
+                    )}
+                    {onPermanentDeleteItem && (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-danger"
+                        style={{ flex: 1, minHeight: '40px' }}
+                        onClick={() => onPermanentDeleteItem(item.id)}
+                      >
+                        <IconTrash size={14} />
+                        Delete Forever
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))
+            )}
           </div>
         )}
       </main>
 
-      {/* Floating Action Button (+) for Rapid Creation */}
-      <button
-        type="button"
-        className="android-fab-btn"
+      {/* FLOATING BOTTOM GLASS DOCK + SIDE-BY-SIDE LIME + FAB (Zero overlap!) */}
+      <div
         style={{
-          position: 'absolute',
-          bottom: '88px',
-          right: '20px',
-          width: '54px',
-          height: '54px',
-          borderRadius: '50%',
-          background: 'var(--lime-primary)',
-          color: 'var(--text-on-lime)',
-          border: 'none',
-          boxShadow: '0 8px 24px var(--lime-glow)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          cursor: 'pointer',
-          zIndex: 1000
-        }}
-        onClick={() => onCreateNote(currentFolderId)}
-        aria-label="Create Note"
-      >
-        <IconPlus size={24} />
-      </button>
-
-      {/* Android Floating Bottom Navigation Dock */}
-      <nav
-        className="android-bottom-dock"
-        style={{
-          position: 'absolute',
+          position: 'fixed',
           bottom: '14px',
-          left: '16px',
-          right: '16px',
-          height: '62px',
-          background: 'var(--bg-surface-glass)',
-          backdropFilter: 'blur(16px)',
-          border: '1px solid var(--border-medium)',
-          borderRadius: 'var(--radius-pill)',
+          left: '14px',
+          right: '14px',
+          zIndex: 900,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'space-around',
-          boxShadow: 'var(--shadow-float)',
-          zIndex: 900
+          gap: '10px',
+          pointerEvents: 'none'
         }}
       >
-        {[
-          { id: 'library', label: 'Library', icon: <IconNote size={18} /> },
-          { id: 'search', label: 'Search', icon: <IconSearch size={18} /> },
-          { id: 'recent', label: 'Recent', icon: <IconPin size={18} /> },
-          { id: 'settings', label: 'Settings', icon: <IconSettings size={18} /> }
-        ].map(dock => {
-          const isActive = activeTab === dock.id;
-          return (
-            <button
-              key={dock.id}
-              type="button"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: isActive ? 'var(--text-main)' : 'var(--text-secondary)',
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                gap: '3px',
-                fontSize: '0.68rem',
-                fontWeight: isActive ? 700 : 500,
-                cursor: 'pointer',
-                padding: '6px 12px',
-                borderRadius: 'var(--radius-pill)',
-                minWidth: '60px'
-              }}
-              onClick={() => setActiveTab(dock.id as any)}
-            >
-              <span
+        <nav
+          aria-label="Mobile navigation"
+          className="paper-highlight"
+          style={{
+            flex: 1,
+            height: '62px',
+            padding: '0 8px',
+            background: 'var(--bg-surface-glass)',
+            backdropFilter: 'blur(16px)',
+            border: '1px solid var(--border-medium)',
+            borderRadius: 'var(--radius-pill)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-around',
+            pointerEvents: 'auto'
+          }}
+        >
+          {[
+            { id: 'library', label: 'Library', icon: <IconFolder size={17} /> },
+            { id: 'search', label: 'Search', icon: <IconSearch size={17} /> },
+            { id: 'recent', label: 'Recent', icon: <IconClock size={17} /> },
+            { id: 'trash', label: 'Trash', icon: <IconTrash size={17} />, count: trashedItems.length }
+          ].map(dock => {
+            const isActive = activeTab === dock.id;
+            return (
+              <button
+                key={dock.id}
+                type="button"
                 style={{
+                  background: 'transparent',
+                  border: 'none',
+                  color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
                   display: 'flex',
+                  flexDirection: 'column',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  padding: '4px',
-                  borderRadius: '50%',
-                  background: isActive ? 'var(--lime-pale)' : 'transparent',
-                  color: isActive ? '#12241A' : 'currentColor'
+                  gap: '3px',
+                  fontSize: '0.68rem',
+                  fontWeight: isActive ? 700 : 500,
+                  cursor: 'pointer',
+                  minWidth: '52px',
+                  minHeight: '44px',
+                  position: 'relative'
                 }}
+                onClick={() => setActiveTab(dock.id as any)}
               >
                 {dock.icon}
-              </span>
-              <span>{dock.label}</span>
-            </button>
-          );
-        })}
-      </nav>
+                <span>{dock.label}</span>
+                {dock.count !== undefined && dock.count > 0 && (
+                  <span
+                    className="tabular-nums"
+                    style={{
+                      position: 'absolute',
+                      top: '4px',
+                      right: '6px',
+                      minWidth: '15px',
+                      height: '15px',
+                      padding: '0 4px',
+                      borderRadius: '999px',
+                      background: 'var(--danger-bg)',
+                      color: 'var(--danger-text)',
+                      fontSize: '0.62rem',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center'
+                    }}
+                  >
+                    {dock.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <button
+          type="button"
+          className="btn-primary paper-highlight"
+          style={{
+            width: '56px',
+            height: '56px',
+            borderRadius: '50%',
+            border: 'none',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            cursor: 'pointer',
+            flexShrink: 0,
+            pointerEvents: 'auto'
+          }}
+          onClick={() => onCreateNote(currentFolderId)}
+          aria-label="Create New Note"
+        >
+          <IconPlus size={24} />
+        </button>
+      </div>
+
+      {/* Action Bottom Sheet for Folder / Note options */}
+      {actionSheetItem && (
+        <MobileActionSheet
+          item={actionSheetItem}
+          onClose={() => setActionSheetItem(null)}
+          onTogglePin={onTogglePin}
+          onRenameFolder={onRenameFolder}
+          onMoveItem={onMoveItem}
+          onDeleteItem={onDeleteItem}
+        />
+      )}
+    </div>
+  );
+};
+
+interface MobileActionSheetProps {
+  item: Item;
+  onClose: () => void;
+  onTogglePin?: (id: string) => void;
+  onRenameFolder?: (id: string) => void;
+  onMoveItem?: (id: string) => void;
+  onDeleteItem?: (id: string) => void;
+}
+
+const MobileActionSheet: React.FC<MobileActionSheetProps> = ({
+  item,
+  onClose,
+  onTogglePin,
+  onRenameFolder,
+  onMoveItem,
+  onDeleteItem
+}) => {
+  const isFolder = item.kind === 'folder';
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        background: 'var(--bg-backdrop)',
+        backdropFilter: 'blur(4px)',
+        zIndex: 2500,
+        display: 'flex',
+        alignItems: 'flex-end',
+        justifyContent: 'center'
+      }}
+      onClick={onClose}
+    >
+      <div
+        className="modal-shadow"
+        style={{
+          width: '100%',
+          maxWidth: '520px',
+          background: 'var(--bg-surface)',
+          borderTopLeftRadius: 'var(--radius-card-lg)',
+          borderTopRightRadius: 'var(--radius-card-lg)',
+          borderTop: '1px solid var(--border-subtle)',
+          padding: '16px 18px 28px 18px',
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px'
+        }}
+        onClick={e => e.stopPropagation()}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingBottom: '10px', borderBottom: '1px solid var(--border-subtle)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0 }}>
+            {isFolder ? <IconFolder size={17} color={item.color || '#34D399'} /> : <IconNote size={17} color="var(--accent-text)" />}
+            <span style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {item.title || (isFolder ? 'Untitled Folder' : 'Untitled Note')}
+            </span>
+          </div>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
+            <IconClose size={16} />
+          </button>
+        </div>
+
+        {!isFolder && onTogglePin && (
+          <button
+            type="button"
+            className="btn"
+            style={{ justifyContent: 'flex-start', minHeight: '44px' }}
+            onClick={() => { onTogglePin(item.id); onClose(); }}
+          >
+            <IconPin size={16} color={item.isPinned ? 'var(--accent-text)' : 'currentColor'} />
+            <span>{item.isPinned ? 'Unpin Note' : 'Pin Note'}</span>
+          </button>
+        )}
+
+        {isFolder && onRenameFolder && (
+          <button
+            type="button"
+            className="btn"
+            style={{ justifyContent: 'flex-start', minHeight: '44px' }}
+            onClick={() => { onRenameFolder(item.id); onClose(); }}
+          >
+            <IconSliders size={16} />
+            <span>Rename & Customize Color</span>
+          </button>
+        )}
+
+        {onMoveItem && (
+          <button
+            type="button"
+            className="btn"
+            style={{ justifyContent: 'flex-start', minHeight: '44px' }}
+            onClick={() => { onMoveItem(item.id); onClose(); }}
+          >
+            <IconFolderInput size={16} />
+            <span>Move to Folder</span>
+          </button>
+        )}
+
+        {onDeleteItem && (
+          <button
+            type="button"
+            className="btn btn-danger"
+            style={{ justifyContent: 'flex-start', minHeight: '44px' }}
+            onClick={() => { onDeleteItem(item.id); onClose(); }}
+          >
+            <IconTrash size={16} />
+            <span>Move to Trash</span>
+          </button>
+        )}
+      </div>
     </div>
   );
 };

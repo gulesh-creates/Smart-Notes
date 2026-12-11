@@ -18,7 +18,7 @@ function createWindow() {
     minHeight: 600,
     title: 'Smart Notes',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
-    backgroundColor: '#F8FAF5',
+    backgroundColor: '#F4F6F0',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,

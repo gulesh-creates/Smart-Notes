@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { Item, wouldCreateCycle } from '@smartnotes/shared';
-import { IconFolder, IconNote, IconClose } from '../icons/Icons';
+import React, { useState, useEffect } from 'react';
+import { Item } from '@smartnotes/shared';
+import { IconFolderInput, IconClose } from '../icons/Icons';
+import { FolderLocationSelector } from '../common/FolderLocationSelector';
 
 export interface MoveItemModalProps {
   isOpen: boolean;
@@ -19,17 +20,17 @@ export const MoveItemModal: React.FC<MoveItemModalProps> = ({
 }) => {
   const [selectedParentId, setSelectedParentId] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (isOpen && movingItemId) {
+      const moving = items.find(i => i.id === movingItemId);
+      setSelectedParentId(moving?.parentId || null);
+    }
+  }, [isOpen, movingItemId, items]);
+
   if (!isOpen || !movingItemId) return null;
 
   const movingItem = items.find(i => i.id === movingItemId);
   if (!movingItem) return null;
-
-  // Filter out invalid destinations (items that would cause cycles)
-  const availableParents = items.filter(candidate => {
-    if (candidate.isDeleted) return false;
-    // Cannot move an item into itself or into its own descendants!
-    return !wouldCreateCycle(items, movingItemId, candidate.id);
-  });
 
   return (
     <div
@@ -37,113 +38,103 @@ export const MoveItemModal: React.FC<MoveItemModalProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(18, 36, 26, 0.65)',
+        background: 'var(--bg-backdrop)',
         backdropFilter: 'blur(6px)',
-        zIndex: 2000,
+        zIndex: 2500,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
         padding: '16px'
       }}
+      onClick={onClose}
     >
-      <div
-        className="modal-card"
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="move-modal-title"
+        className="modal-card modal-shadow"
         style={{
           background: 'var(--bg-surface)',
-          border: '1px solid var(--border-medium)',
+          border: '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-card)',
           width: '100%',
-          maxWidth: '480px',
-          maxHeight: '80vh',
+          maxWidth: '500px',
+          maxHeight: '90vh',
           display: 'flex',
           flexDirection: 'column',
-          boxShadow: 'var(--shadow-lg)',
           overflow: 'hidden'
         }}
+        onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)' }}>Move Item</h3>
-            <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)' }}>Moving "{movingItem.title}"</p>
+        <header style={{ padding: '16px 22px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--accent-text)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <IconFolderInput size={19} />
+            </div>
+            <div>
+              <h2 id="move-modal-title" style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                Move Item
+              </h2>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
+                Select a destination for "{movingItem.title || 'Untitled'}" (cycle-protected).
+              </p>
+            </div>
           </div>
-          <button type="button" className="btn btn-icon btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
             <IconClose size={16} />
           </button>
-        </div>
+        </header>
 
-        {/* Destination List */}
-        <div style={{ padding: '16px', overflowY: 'auto', flex: 1, display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          {/* Root Option */}
-          <div
-            style={{
-              padding: '10px 14px',
-              borderRadius: 'var(--radius-sm)',
-              border: selectedParentId === null ? '2px solid var(--lime-primary)' : '1px solid var(--border-subtle)',
-              background: selectedParentId === null ? 'var(--lime-pale)' : 'var(--bg-surface-elevated)',
-              color: selectedParentId === null ? '#12241A' : 'var(--text-main)',
-              cursor: 'pointer',
-              fontWeight: 600,
-              fontSize: '0.86rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '8px'
-            }}
-            onClick={() => setSelectedParentId(null)}
-          >
-            <IconFolder size={16} />
-            <span>Workspace (Top-level Root)</span>
-          </div>
-
-          <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-tertiary)', textTransform: 'uppercase', margin: '8px 4px 4px 4px' }}>
-            Choose Target Folder or Parent Note
-          </div>
-
-          {availableParents.map(target => {
-            const isSelected = selectedParentId === target.id;
-            return (
-              <div
-                key={target.id}
-                style={{
-                  padding: '9px 12px',
-                  borderRadius: 'var(--radius-sm)',
-                  border: isSelected ? '2px solid var(--lime-primary)' : '1px solid var(--border-subtle)',
-                  background: isSelected ? 'var(--lime-pale)' : 'var(--bg-surface-elevated)',
-                  color: isSelected ? '#12241A' : 'var(--text-main)',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '8px',
-                  fontSize: '0.84rem'
-                }}
-                onClick={() => setSelectedParentId(target.id)}
-              >
-                {target.kind === 'folder' ? <IconFolder size={15} /> : <IconNote size={15} />}
-                <span style={{ flex: 1 }}>{target.title || 'Untitled'}</span>
-                <span className="badge" style={{ fontSize: '0.68rem' }}>{target.kind}</span>
-              </div>
-            );
-          })}
+        {/* Scrollable Hierarchical Destination Picker */}
+        <div style={{ padding: '18px 22px', overflowY: 'auto', flex: 1 }}>
+          <FolderLocationSelector
+            items={items}
+            selectedFolderId={selectedParentId}
+            onSelectFolderId={setSelectedParentId}
+            excludeId={movingItemId}
+            label="Destination Folder"
+          />
         </div>
 
         {/* Footer */}
-        <div style={{ padding: '12px 20px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', gap: '8px', background: 'var(--bg-surface-subtle)' }}>
-          <button type="button" className="btn btn-sm" onClick={onClose}>
+        <footer
+          style={{
+            padding: '12px 22px',
+            borderTop: '1px solid var(--border-subtle)',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '8px',
+            background: 'var(--bg-surface)',
+            flexShrink: 0
+          }}
+        >
+          <button type="button" className="btn btn-sm" onClick={onClose} style={{ minHeight: '36px', padding: '0 16px' }}>
             Cancel
           </button>
           <button
             type="button"
-            className="btn btn-sm btn-primary"
-            onClick={() => {
-              onConfirmMove(movingItemId, selectedParentId);
-              onClose();
-            }}
+            className="btn btn-primary btn-sm"
+            style={{ minHeight: '36px', padding: '0 18px' }}
+            onClick={() => onConfirmMove(movingItemId, selectedParentId)}
           >
             Move Here
           </button>
-        </div>
-      </div>
+        </footer>
+      </section>
     </div>
   );
 };
-

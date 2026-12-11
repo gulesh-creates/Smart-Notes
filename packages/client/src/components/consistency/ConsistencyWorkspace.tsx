@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { ConsistencyVault } from '@smartnotes/shared';
-import { dbGetConsistencyVault, dbSaveConsistencyVault } from '../../storage/consistencyDb';
+import { dbGetConsistencyVault } from '../../storage/consistencyDb';
 import { TodayDashboard } from './TodayDashboard';
 import { PriorityManager } from './PriorityManager';
 import { FocusTimerView } from './FocusTimerView';
@@ -8,7 +8,16 @@ import { BreakTimerSuite } from './BreakTimerSuite';
 import { ConsistencyCalendarView } from './ConsistencyCalendarView';
 import { InsightsView } from './InsightsView';
 import { focusTimerEngine } from './FocusTimerEngine';
-import { IconTarget, IconFlame, IconBarChart, IconClock, IconCalendar } from '../icons/Icons';
+import { formatShortDate } from '../../utils/dateFormat';
+import {
+  IconTarget,
+  IconFlame,
+  IconBarChart,
+  IconClock,
+  IconCoffee,
+  IconCalendar,
+  IconSun
+} from '../icons/Icons';
 
 export type ConsistencyTab = 'today' | 'priorities' | 'focus' | 'break' | 'calendar' | 'insights';
 
@@ -29,7 +38,6 @@ export const ConsistencyWorkspace: React.FC<ConsistencyWorkspaceProps> = ({
   const [selectedDateKey, setSelectedDateKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Load vault from IndexedDB and subscribe to focus timer session saved events
   useEffect(() => {
     let mounted = true;
     dbGetConsistencyVault().then(v => {
@@ -82,16 +90,17 @@ export const ConsistencyWorkspace: React.FC<ConsistencyWorkspaceProps> = ({
       >
         <div
           style={{
+            height: '52px',
             background: 'var(--bg-surface)',
             borderBottom: '1px solid var(--border-subtle)',
-            padding: '12px 20px',
+            padding: '0 24px',
             display: 'flex',
             alignItems: 'center',
-            gap: '12px'
+            gap: '10px'
           }}
         >
-          <div style={{ width: '28px', height: '28px', borderRadius: '8px', background: 'var(--bg-surface-subtle)' }} />
-          <div style={{ height: '20px', width: '100px', background: 'var(--bg-surface-subtle)', borderRadius: '4px' }} />
+          <div style={{ width: '24px', height: '24px', borderRadius: '6px', background: 'var(--bg-surface-elevated)' }} />
+          <div style={{ height: '16px', width: '110px', background: 'var(--bg-surface-elevated)', borderRadius: '4px' }} />
         </div>
         <div
           style={{
@@ -101,15 +110,15 @@ export const ConsistencyWorkspace: React.FC<ConsistencyWorkspaceProps> = ({
             alignItems: 'center',
             justifyContent: 'center',
             gap: '12px',
-            color: 'var(--text-tertiary)',
-            fontSize: '0.88rem'
+            color: 'var(--text-secondary)',
+            fontSize: '0.86rem'
           }}
         >
           <div
             style={{
               width: '28px',
               height: '28px',
-              border: '3px solid var(--lime-primary)',
+              border: '2.5px solid var(--accent-text)',
               borderTopColor: 'transparent',
               borderRadius: '50%',
               animation: 'spin 0.8s linear infinite'
@@ -133,58 +142,48 @@ export const ConsistencyWorkspace: React.FC<ConsistencyWorkspaceProps> = ({
         background: 'var(--bg-canvas)'
       }}
     >
-      {/* Top Module Sub-Navigation Bar */}
+      {/* Top 52px Sticky Sub-Navigation Header */}
       <div
+        className="no-scrollbar"
         style={{
+          height: '52px',
           background: 'var(--bg-surface)',
           borderBottom: '1px solid var(--border-subtle)',
-          padding: '0 16px',
+          padding: '0 20px',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
+          gap: '16px',
           flexShrink: 0,
           position: 'sticky',
           top: 0,
           zIndex: 100,
-          overflowX: 'auto',
-          scrollbarWidth: 'none'
+          overflowX: 'auto'
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 'max-content' }}>
-          <div
+        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', height: '100%', minWidth: 'max-content' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <IconFlame size={17} color="var(--warning)" />
+            <h1 style={{ fontWeight: 700, fontSize: '1.02rem', color: 'var(--text-main)', margin: 0 }}>
+              Consistency
+            </h1>
+          </div>
+
+          <nav
+            aria-label="Consistency sections"
+            className="no-scrollbar"
             style={{
-              width: '28px',
-              height: '28px',
-              borderRadius: '8px',
-              background: 'var(--lime-primary)',
               display: 'flex',
               alignItems: 'center',
-              justifyContent: 'center',
-              color: 'var(--text-on-lime)',
-              flexShrink: 0
-            }}
-          >
-            <IconTarget size={16} />
-          </div>
-          <span style={{ fontWeight: 800, fontSize: '0.98rem', color: 'var(--text-main)', marginRight: '12px' }}>
-            Consistency
-          </span>
-
-          {/* Navigation Tabs — Horizontal scrollable on mobile */}
-          <nav
-            style={{
-              display: 'flex',
-              gap: '2px',
-              overflowX: 'auto',
-              scrollbarWidth: 'none',
-              WebkitOverflowScrolling: 'touch'
+              gap: '4px',
+              height: '100%'
             }}
           >
             {[
-              { id: 'today', label: 'Today', icon: IconClock },
+              { id: 'today', label: 'Today', icon: IconSun },
               { id: 'priorities', label: 'Priorities', icon: IconTarget },
-              { id: 'focus', label: 'Focus Timer', icon: IconFlame },
-              { id: 'break', label: 'Break Timer', icon: IconClock },
+              { id: 'focus', label: 'Focus Timer', icon: IconClock },
+              { id: 'break', label: 'Break Timer', icon: IconCoffee },
               { id: 'calendar', label: 'Calendar', icon: IconCalendar },
               { id: 'insights', label: 'Insights', icon: IconBarChart }
             ].map(tab => {
@@ -196,34 +195,47 @@ export const ConsistencyWorkspace: React.FC<ConsistencyWorkspaceProps> = ({
                   key={tab.id}
                   type="button"
                   style={{
-                    display: 'flex',
+                    height: '100%',
+                    display: 'inline-flex',
                     alignItems: 'center',
                     gap: '6px',
-                    padding: '12px 12px',
+                    padding: '0 12px',
                     border: 'none',
+                    borderBottom: isActive ? '2px solid var(--accent-text)' : '2px solid transparent',
                     background: 'transparent',
-                    color: isActive ? 'var(--text-main)' : 'var(--text-secondary)',
-                    fontWeight: isActive ? 800 : 600,
-                    fontSize: '0.84rem',
-                    borderBottom: isActive ? '2px solid var(--lime-primary)' : '2px solid transparent',
+                    color: isActive ? 'var(--accent-text)' : 'var(--text-secondary)',
+                    fontWeight: isActive ? 700 : 500,
+                    fontSize: '0.8rem',
                     cursor: 'pointer',
                     whiteSpace: 'nowrap',
                     flexShrink: 0,
-                    transition: 'all var(--transition-fast)'
+                    transition: 'color var(--transition-fast), border-color var(--transition-fast)'
                   }}
                   onClick={() => setActiveTab(tab.id as ConsistencyTab)}
                 >
-                  <TabIcon size={14} color={isActive ? 'var(--lime-primary)' : 'currentColor'} />
-                  {tab.label}
+                  <TabIcon size={14} color={isActive ? 'var(--accent-text)' : 'currentColor'} />
+                  <span>{tab.label}</span>
                 </button>
               );
             })}
           </nav>
         </div>
+
+        <span
+          className="tabular-nums"
+          style={{
+            fontFamily: 'var(--font-mono)',
+            fontSize: '0.72rem',
+            color: 'var(--text-secondary)',
+            flexShrink: 0
+          }}
+        >
+          {formatShortDate(Date.now())}
+        </span>
       </div>
 
       {/* Main Workspace Body */}
-      <div style={{ flex: 1, paddingBottom: '48px' }}>
+      <div style={{ flex: 1, paddingBottom: '56px' }}>
         {activeTab === 'today' && (
           <TodayDashboard
             vault={vault}
@@ -244,14 +256,11 @@ export const ConsistencyWorkspace: React.FC<ConsistencyWorkspaceProps> = ({
             vault={vault}
             selectedActivityId={selectedActivityId}
             onSessionFinished={() => {
-              // Refresh vault after session finishes
               dbGetConsistencyVault().then(handleVaultUpdated);
             }}
           />
         )}
-        {activeTab === 'break' && (
-          <BreakTimerSuite />
-        )}
+        {activeTab === 'break' && <BreakTimerSuite />}
         {activeTab === 'calendar' && (
           <ConsistencyCalendarView
             vault={vault}
@@ -269,4 +278,3 @@ export const ConsistencyWorkspace: React.FC<ConsistencyWorkspaceProps> = ({
     </div>
   );
 };
-

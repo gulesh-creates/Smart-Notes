@@ -31,6 +31,7 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
   const [penWidth, setPenWidth] = useState<number>(3);
   const [isDrawing, setIsDrawing] = useState<boolean>(false);
   const [currentPath, setCurrentPath] = useState<AnnotationPath | null>(null);
+  const [confirmClear, setConfirmClear] = useState<boolean>(false);
 
   // Redraw canvas whenever paths, size, or zoom changes
   useEffect(() => {
@@ -129,10 +130,14 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
   };
 
   const handleClear = () => {
-    if (window.confirm('Clear all drawings and text annotations on this page?')) {
-      setPaths([]);
-      setTextBoxes([]);
+    if (!confirmClear) {
+      setConfirmClear(true);
+      setTimeout(() => setConfirmClear(false), 3000);
+      return;
     }
+    setPaths([]);
+    setTextBoxes([]);
+    setConfirmClear(false);
   };
 
   const handleSave = () => {
@@ -268,8 +273,15 @@ export const AnnotationOverlay: React.FC<AnnotationOverlayProps> = ({
             <IconUndo size={14} />
           </button>
 
-          <button type="button" className="btn btn-sm" onClick={handleClear} title="Clear annotations" style={{ color: 'var(--danger)' }}>
+          <button
+            type="button"
+            className={`btn btn-sm ${confirmClear ? 'btn-danger' : ''}`}
+            onClick={handleClear}
+            title={confirmClear ? 'Click again to confirm clearing all' : 'Clear annotations'}
+            style={{ color: 'var(--danger-text)' }}
+          >
             <IconTrash size={14} />
+            {confirmClear && <span style={{ fontSize: '0.72rem' }}>Confirm Clear?</span>}
           </button>
 
           <button type="button" className="btn btn-sm btn-primary" onClick={handleSave} title="Save Annotations">

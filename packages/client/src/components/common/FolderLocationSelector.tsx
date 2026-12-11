@@ -1,6 +1,6 @@
 import React from 'react';
 import { Item, wouldCreateCycle } from '@smartnotes/shared';
-import { IconFolder, IconFolderOpen, IconCheck } from '../icons/Icons';
+import { IconFolder, IconFolderOpen, IconCheck, IconHome } from '../icons/Icons';
 import { isSampleOrPrototypeItem } from '../../sampleData';
 
 export interface FolderNode {
@@ -13,7 +13,7 @@ export interface FolderLocationSelectorProps {
   items: Item[];
   selectedFolderId: string | null;
   onSelectFolderId: (id: string | null) => void;
-  excludeId?: string | null; // e.g. when editing or moving a folder, exclude itself and descendants
+  excludeId?: string | null;
   label?: string;
 }
 
@@ -48,7 +48,6 @@ export function buildFolderHierarchy(
         path: currentPath
       });
 
-      // Recurse into subfolders
       addFolderAndChildren(folder.id, depth + 1, currentPath);
     }
   };
@@ -62,91 +61,73 @@ export const FolderLocationSelector: React.FC<FolderLocationSelectorProps> = ({
   selectedFolderId,
   onSelectFolderId,
   excludeId = null,
-  label = 'Choose Location / Folder'
+  label = 'Parent Location'
 }) => {
   const folderNodes = buildFolderHierarchy(items, excludeId);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <label style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)' }}>
+        <label style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-main)' }}>
           {label}
         </label>
-        <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)' }}>
-          {selectedFolderId === null ? 'Main Environment (Root)' : 'Inside Selected Folder'}
+        <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+          {selectedFolderId === null ? 'Main Workspace (Root)' : 'Inside Selected Folder'}
         </span>
       </div>
 
       <div
         className="folder-selector-scroll"
         style={{
-          maxHeight: '190px',
+          maxHeight: '216px',
           overflowY: 'auto',
-          border: '1.5px solid var(--border-medium)',
-          borderRadius: 'var(--radius-sm)',
-          background: 'var(--bg-surface-elevated)',
+          border: '1px solid var(--border-subtle)',
+          borderRadius: 'var(--radius-card)',
+          background: 'var(--bg-canvas)',
           padding: '6px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '4px'
+          gap: '2px'
         }}
       >
-        {/* Option 1: Root / Main Environment (Sabhi Folders ke Bahar) */}
+        {/* Root / Main Workspace Option */}
         <div
           role="button"
           tabIndex={0}
           style={{
-            padding: '8px 12px',
-            borderRadius: 'var(--radius-xs)',
-            background: selectedFolderId === null ? 'var(--lime-pale, rgba(185, 243, 42, 0.15))' : 'transparent',
-            border: selectedFolderId === null ? '1.5px solid var(--lime-primary)' : '1px solid transparent',
-            color: selectedFolderId === null ? 'var(--text-main)' : 'var(--text-secondary)',
-            fontWeight: selectedFolderId === null ? 700 : 500,
+            padding: '8px 10px',
+            borderRadius: 'var(--radius-sm)',
+            background: selectedFolderId === null ? 'var(--accent-soft-bg)' : 'transparent',
+            color: selectedFolderId === null ? 'var(--accent-text)' : 'var(--text-main)',
+            fontWeight: selectedFolderId === null ? 600 : 500,
             cursor: 'pointer',
-            fontSize: '0.84rem',
+            fontSize: '0.82rem',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            transition: 'all 0.15s ease'
+            transition: 'background-color var(--transition-fast)'
           }}
           onClick={() => onSelectFolderId(null)}
           onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectFolderId(null)}
         >
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <span style={{ fontSize: '1rem' }}>🌐</span>
+            <IconHome size={15} color={selectedFolderId === null ? 'var(--accent-text)' : 'var(--text-secondary)'} />
             <div>
-              <div style={{ color: 'var(--text-main)', fontWeight: selectedFolderId === null ? 800 : 600 }}>
-                Main Environment (Root)
+              <div style={{ color: selectedFolderId === null ? 'var(--accent-text)' : 'var(--text-main)' }}>
+                Main Workspace (Root)
               </div>
-              <div style={{ fontSize: '0.70rem', color: 'var(--text-tertiary)' }}>
-                Sabhi folders ke bahar (Top-level workspace)
+              <div style={{ fontSize: '0.68rem', color: 'var(--text-secondary)', fontWeight: 400 }}>
+                Top-level location outside folders
               </div>
             </div>
           </div>
-          {selectedFolderId === null && (
-            <span
-              style={{
-                width: '20px',
-                height: '20px',
-                borderRadius: '50%',
-                background: 'var(--lime-primary)',
-                color: '#000000',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontWeight: 800,
-                fontSize: '0.74rem'
-              }}
-            >
-              ✓
-            </span>
-          )}
+          {selectedFolderId === null && <IconCheck size={15} color="var(--accent-text)" />}
         </div>
 
-        {/* Existing Folders & Subfolders */}
+        {/* Nested Folders & Subfolders */}
         {folderNodes.map(node => {
           const isSelected = selectedFolderId === node.item.id;
-          const folderColor = node.item.color || '#10B981';
+          const folderColor = node.item.color || '#34D399';
 
           return (
             <div
@@ -154,69 +135,39 @@ export const FolderLocationSelector: React.FC<FolderLocationSelectorProps> = ({
               role="button"
               tabIndex={0}
               style={{
-                marginLeft: `${node.depth * 16}px`,
+                marginLeft: `${Math.min(node.depth, 5) * 16}px`,
                 padding: '7px 10px',
-                borderRadius: 'var(--radius-xs)',
-                background: isSelected ? 'var(--lime-pale, rgba(185, 243, 42, 0.15))' : 'transparent',
-                border: isSelected ? '1.5px solid var(--lime-primary)' : '1px solid transparent',
-                color: isSelected ? 'var(--text-main)' : 'var(--text-secondary)',
-                fontWeight: isSelected ? 700 : 500,
+                borderRadius: 'var(--radius-sm)',
+                background: isSelected ? 'var(--accent-soft-bg)' : 'transparent',
+                color: isSelected ? 'var(--accent-text)' : 'var(--text-main)',
+                fontWeight: isSelected ? 600 : 500,
                 cursor: 'pointer',
                 fontSize: '0.82rem',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                transition: 'all 0.15s ease'
+                gap: '8px',
+                transition: 'background-color var(--transition-fast)'
               }}
               onClick={() => onSelectFolderId(node.item.id)}
               onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectFolderId(node.item.id)}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflow: 'hidden' }}>
-                {node.depth > 0 && (
-                  <span style={{ color: 'var(--text-tertiary)', fontFamily: 'monospace', fontSize: '0.78rem' }}>
-                    └─
-                  </span>
-                )}
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', minWidth: 0, overflow: 'hidden' }}>
                 <span style={{ color: folderColor, display: 'inline-flex', flexShrink: 0 }}>
-                  {isSelected ? <IconFolderOpen size={16} color={folderColor} /> : <IconFolder size={16} color={folderColor} />}
+                  {isSelected ? <IconFolderOpen size={15} color={folderColor} /> : <IconFolder size={15} color={folderColor} />}
                 </span>
-                <div style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  <span style={{ color: isSelected ? 'var(--text-main)' : 'var(--text-secondary)' }}>
-                    {node.item.title || 'Untitled Folder'}
-                  </span>
-                  {node.depth > 0 && (
-                    <span style={{ fontSize: '0.68rem', color: 'var(--text-tertiary)', marginLeft: '6px' }}>
-                      ({node.path})
-                    </span>
-                  )}
-                </div>
+                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {node.item.title || 'Untitled Folder'}
+                </span>
               </div>
-              {isSelected && (
-                <span
-                  style={{
-                    width: '18px',
-                    height: '18px',
-                    borderRadius: '50%',
-                    background: 'var(--lime-primary)',
-                    color: '#000000',
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontWeight: 800,
-                    fontSize: '0.70rem',
-                    flexShrink: 0
-                  }}
-                >
-                  ✓
-                </span>
-              )}
+              {isSelected && <IconCheck size={15} color="var(--accent-text)" />}
             </div>
           );
         })}
 
         {folderNodes.length === 0 && (
-          <div style={{ padding: '8px 12px', fontSize: '0.76rem', color: 'var(--text-tertiary)', textAlign: 'center' }}>
-            No folders created yet. Item will be added to Main Environment.
+          <div style={{ padding: '10px', fontSize: '0.74rem', color: 'var(--text-secondary)', textAlign: 'center' }}>
+            No folders created yet. Item will be saved in Main Workspace.
           </div>
         )}
       </div>

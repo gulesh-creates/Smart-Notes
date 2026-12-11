@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { Item } from '@smartnotes/shared';
-import { IconNote, IconClose } from '../icons/Icons';
+import { IconFilePlus, IconClose } from '../icons/Icons';
 import { FolderLocationSelector } from '../common/FolderLocationSelector';
 
 export interface NoteModalProps {
@@ -26,7 +26,7 @@ export const NoteModal: React.FC<NoteModalProps> = ({
     if (isOpen) {
       setTitle('');
       setSelectedParentId(defaultParentId);
-      setTimeout(() => inputRef.current?.focus(), 80);
+      setTimeout(() => inputRef.current?.focus(), 60);
     }
   }, [isOpen, defaultParentId]);
 
@@ -48,9 +48,9 @@ export const NoteModal: React.FC<NoteModalProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(18, 36, 26, 0.65)',
+        background: 'var(--bg-backdrop)',
         backdropFilter: 'blur(6px)',
-        zIndex: 2000,
+        zIndex: 2500,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -58,15 +58,18 @@ export const NoteModal: React.FC<NoteModalProps> = ({
       }}
       onClick={onClose}
     >
-      <div
-        className="modal-card"
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="note-modal-title"
+        className="modal-card modal-shadow"
         style={{
           background: 'var(--bg-surface)',
-          border: '1px solid var(--border-medium)',
+          border: '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-card)',
           width: '100%',
-          maxWidth: '480px',
-          boxShadow: 'var(--shadow-lg)',
+          maxWidth: '500px',
+          maxHeight: '90vh',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column'
@@ -74,90 +77,91 @@ export const NoteModal: React.FC<NoteModalProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
-        <div
+        <header
           style={{
-            padding: '16px 20px',
+            padding: '16px 22px',
             borderBottom: '1px solid var(--border-subtle)',
             display: 'flex',
             alignItems: 'center',
-            justifyContent: 'space-between'
+            justifyContent: 'space-between',
+            flexShrink: 0
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
               style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: 'var(--radius-xs)',
-                background: 'rgba(185, 243, 42, 0.15)',
-                color: 'var(--lime-primary)',
+                width: '38px',
+                height: '38px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--accent-soft-bg)',
+                color: 'var(--accent-text)',
                 display: 'inline-flex',
                 alignItems: 'center',
-                justifyContent: 'center'
+                justifyContent: 'center',
+                flexShrink: 0
               }}
             >
-              <IconNote size={20} color="var(--lime-primary)" />
-            </span>
+              <IconFilePlus size={19} color="var(--accent-text)" />
+            </div>
             <div>
-              <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
+              <h2 id="note-modal-title" style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
                 Create New Note
-              </h3>
-              <p style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
-                Enter title and choose where to store this note
+              </h2>
+              <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', margin: '2px 0 0 0' }}>
+                Enter a title and choose where to store this note.
               </p>
             </div>
           </div>
-          <button type="button" className="btn btn-icon btn-sm" onClick={onClose} aria-label="Close">
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
             <IconClose size={16} />
           </button>
-        </div>
+        </header>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
-          {/* Note Title Input */}
-          <div>
-            <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '8px' }}>
+        {/* Scrollable Body */}
+        <form id="note-modal-form" onSubmit={handleSubmit} style={{ flex: 1, overflowY: 'auto', padding: '18px 22px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+            <label htmlFor="note-modal-input" style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-main)' }}>
               Note Title
             </label>
             <input
+              id="note-modal-input"
               ref={inputRef}
               type="text"
+              className="input"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="e.g. Project Specs, Learning C++, Meeting Notes..."
-              style={{
-                width: '100%',
-                background: 'var(--bg-surface-elevated)',
-                border: '1.5px solid var(--border-medium)',
-                borderRadius: 'var(--radius-sm)',
-                padding: '10px 14px',
-                fontSize: '0.92rem',
-                color: 'var(--text-main)',
-                outline: 'none',
-                boxSizing: 'border-box'
-              }}
+              placeholder="e.g. Project Specs, Engineering Notes, Prompts..."
             />
           </div>
 
-          {/* Folder Destination Selector with full nesting hierarchy */}
           <FolderLocationSelector
             items={items}
             selectedFolderId={selectedParentId}
             onSelectFolderId={setSelectedParentId}
-            label="Location: Kis folder me note create karna hai?"
+            label="Destination Location"
           />
-
-          {/* Action Buttons */}
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', paddingTop: '8px', borderTop: '1px solid var(--border-subtle)' }}>
-            <button type="button" className="btn btn-sm" onClick={onClose}>
-              Cancel
-            </button>
-            <button type="submit" className="btn btn-primary btn-sm" style={{ padding: '8px 18px', fontWeight: 700 }}>
-              + Create Note
-            </button>
-          </div>
         </form>
-      </div>
+
+        {/* Footer */}
+        <footer
+          style={{
+            padding: '12px 22px',
+            borderTop: '1px solid var(--border-subtle)',
+            background: 'var(--bg-surface)',
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '8px',
+            flexShrink: 0
+          }}
+        >
+          <button type="button" className="btn btn-sm" onClick={onClose} style={{ minHeight: '36px', padding: '0 16px' }}>
+            Cancel
+          </button>
+          <button type="submit" form="note-modal-form" className="btn btn-primary btn-sm" style={{ minHeight: '36px', padding: '0 18px' }}>
+            Create Note
+          </button>
+        </footer>
+      </section>
     </div>
   );
 };

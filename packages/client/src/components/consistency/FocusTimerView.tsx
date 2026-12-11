@@ -301,7 +301,7 @@ export const FocusTimerView: React.FC<FocusTimerViewProps> = ({
             fontWeight: 800,
             textTransform: 'uppercase',
             letterSpacing: '0.08em',
-            color: isBreak ? '#38BDF8' : isCheckpoint ? 'var(--lime-primary)' : 'var(--text-tertiary)',
+            color: isBreak ? '#38BDF8' : isCheckpoint ? 'var(--accent-text)' : 'var(--text-tertiary)',
             marginBottom: '4px'
           }}
         >

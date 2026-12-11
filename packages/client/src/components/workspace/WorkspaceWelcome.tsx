@@ -1,21 +1,31 @@
 import React from 'react';
-import { Item } from '@smartnotes/shared';
-import { IconNote, IconFolder, IconPlus, IconTarget, IconGitHub, IconPin } from '../icons/Icons';
+import { Item, getDescendantIds } from '@smartnotes/shared';
+import { formatShortDate } from '../../utils/dateFormat';
 import { isSampleOrPrototypeItem } from '../../sampleData';
+import {
+  IconFiles,
+  IconFolder,
+  IconChevronRight,
+  IconFlame,
+  IconKey,
+  IconSparkles,
+  IconFolderPlus
+} from '../icons/Icons';
 
 export interface WorkspaceWelcomeProps {
   items: Item[];
+  consistencyStreak?: number;
   onOpenCreateNoteModal: (parentId?: string | null) => void;
   onOpenCreateFolderModal: (parentId?: string | null) => void;
   onSelectNote: (noteId: string) => void;
   onSelectFolder: (folderId: string | null) => void;
-  onSelectSpecialFilter: (filter: 'all' | 'pinned' | 'recent' | 'trash' | 'github' | 'consistency') => void;
+  onSelectSpecialFilter: (filter: 'all' | 'projects' | 'pinned' | 'recent' | 'trash' | 'github' | 'consistency') => void;
   isMobile?: boolean;
 }
 
 export const WorkspaceWelcome: React.FC<WorkspaceWelcomeProps> = ({
   items,
-  onOpenCreateNoteModal,
+  consistencyStreak = 0,
   onOpenCreateFolderModal,
   onSelectNote,
   onSelectFolder,
@@ -24,12 +34,28 @@ export const WorkspaceWelcome: React.FC<WorkspaceWelcomeProps> = ({
 }) => {
   const activeNotes = items.filter(i => i.kind === 'note' && !i.isDeleted && !isSampleOrPrototypeItem(i));
   const activeFolders = items.filter(i => i.kind === 'folder' && !i.isDeleted && !isSampleOrPrototypeItem(i));
-  const pinnedNotes = activeNotes.filter(n => n.isPinned);
+  // Root folders only for "Top-Level Projects & Folders" grid
+  const rootFolders = activeFolders.filter(f => f.parentId === null);
 
   // Recent notes sorted by updatedAt descending
   const recentNotes = [...activeNotes]
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .slice(0, 4);
+
+  const getFolderBreadcrumb = (parentId: string | null): string => {
+    if (!parentId) return 'Workspace Root';
+    const parts: string[] = [];
+    let curr: string | null = parentId;
+    let safety = 0;
+    while (curr && safety < 10) {
+      const f = items.find(i => i.id === curr);
+      if (!f) break;
+      parts.unshift(f.title || 'Untitled');
+      curr = f.parentId;
+      safety++;
+    }
+    return parts.join(' / ') || 'Workspace Root';
+  };
 
   return (
     <div
@@ -37,172 +63,157 @@ export const WorkspaceWelcome: React.FC<WorkspaceWelcomeProps> = ({
       style={{
         flex: 1,
         overflowY: 'auto',
-        padding: isMobile ? '20px 16px' : '40px 48px',
+        padding: isMobile ? '20px 16px 96px 16px' : '32px 36px 56px 36px',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',
-        background: 'var(--bg-canvas)',
-        gap: '28px'
+        background: 'var(--bg-canvas)'
       }}
     >
-      <div style={{ maxWidth: '840px', width: '100%', display: 'flex', flexDirection: 'column', gap: '28px' }}>
-        {/* Welcome Hero Banner */}
-        <div
+      <div style={{ maxWidth: '820px', width: '100%', display: 'flex', flexDirection: 'column', gap: '28px' }}>
+        {/* Welcome Hero Card */}
+        <section
+          aria-label="Workspace Welcome"
+          className="paper-highlight"
           style={{
-            background: 'linear-gradient(135deg, var(--bg-surface-elevated) 0%, var(--bg-surface) 100%)',
-            border: '1.5px solid var(--border-medium)',
-            borderRadius: 'var(--radius-card, 16px)',
-            padding: isMobile ? '20px 18px' : '32px 36px',
-            boxShadow: 'var(--shadow-md)',
+            background: 'var(--bg-surface)',
+            border: '1px solid var(--border-subtle)',
+            borderRadius: 'var(--radius-card)',
+            padding: isMobile ? '20px' : '28px 32px',
             display: 'flex',
             flexDirection: 'column',
-            gap: '16px'
+            gap: '18px'
           }}
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div
-                style={{
-                  width: '48px',
-                  height: '48px',
-                  borderRadius: '12px',
-                  background: 'var(--lime-primary)',
-                  color: '#000000',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  fontWeight: 900,
-                  fontSize: '1.5rem',
-                  boxShadow: '0 4px 14px rgba(185, 243, 42, 0.3)'
-                }}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div
+              style={{
+                width: '42px',
+                height: '42px',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--lime-primary)',
+                color: 'var(--text-on-lime)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <IconFiles size={21} />
+            </div>
+            <div>
+              <h1 style={{ fontSize: isMobile ? '1.25rem' : '1.45rem', fontWeight: 800, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
+                Smart Notes Workspace
+              </h1>
+              <p style={{ margin: '3px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                Offline-first knowledge base, nested project hierarchies, prompt checklists, and consistency tracking.
+              </p>
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '14px',
+              flexWrap: 'wrap',
+              paddingTop: '14px',
+              borderTop: '1px solid var(--border-subtle)'
+            }}
+          >
+            {/* Compact Telemetry */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', fontFamily: 'var(--font-mono)', fontSize: '0.75rem' }}>
+              <span className="tabular-nums" style={{ color: 'var(--text-main)', fontWeight: 600 }}>
+                {activeFolders.length} Folder{activeFolders.length !== 1 ? 's' : ''}
+              </span>
+              <span style={{ color: 'var(--text-tertiary)' }}>·</span>
+              <span className="tabular-nums" style={{ color: 'var(--text-main)', fontWeight: 600 }}>
+                {activeNotes.length} Note{activeNotes.length !== 1 ? 's' : ''}
+              </span>
+              <span style={{ color: 'var(--text-tertiary)' }}>·</span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', color: 'var(--warning-text)', fontWeight: 600 }} className="tabular-nums">
+                <IconFlame size={14} color="var(--warning)" />
+                {consistencyStreak}d Streak
+              </span>
+            </div>
+
+            {/* Two Clean Shortcut Pills */}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onSelectSpecialFilter('consistency')}
+                style={{ fontSize: '0.76rem', gap: '6px' }}
               >
-                📝
-              </div>
-              <div>
-                <h1 style={{ fontSize: isMobile ? '1.3rem' : '1.7rem', fontWeight: 900, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.02em' }}>
-                  Smart Notes Workspace
-                </h1>
-                <p style={{ margin: '4px 0 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
-                  Offline-first personal knowledge base, projects, prompts & consistency tracker
-                </p>
-              </div>
+                <IconFlame size={14} color="var(--warning)" />
+                Open Consistency Tracker
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => onSelectSpecialFilter('github')}
+                style={{ fontSize: '0.76rem', gap: '6px' }}
+              >
+                <IconKey size={14} color="var(--accent-text)" />
+                Open GitHub Vault
+              </button>
             </div>
+          </div>
+        </section>
 
-            {/* Quick Metrics */}
+        {/* Top-Level Projects & Folders Grid */}
+        <section aria-label="Top-Level Projects and Folders" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+            <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.01em' }}>
+              Top-Level Projects & Folders
+            </h2>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <span className="badge" style={{ padding: '6px 12px', fontSize: '0.78rem' }}>
-                📁 {activeFolders.length} Folders
+              <span className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                {rootFolders.length} root folder{rootFolders.length !== 1 ? 's' : ''}
               </span>
-              <span className="badge badge-lime" style={{ padding: '6px 12px', fontSize: '0.78rem' }}>
-                📝 {activeNotes.length} Notes
-              </span>
-            </div>
-          </div>
-
-          {/* Action Buttons */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', paddingTop: '8px' }}>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => onOpenCreateNoteModal(null)}
-              style={{ padding: '10px 20px', fontWeight: 800, fontSize: '0.88rem', display: 'flex', alignItems: 'center', gap: '8px' }}
-            >
-              <IconPlus size={16} />
-              + Create New Note
-            </button>
-
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onOpenCreateFolderModal(null)}
-              style={{
-                padding: '10px 18px',
-                fontWeight: 700,
-                fontSize: '0.88rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                background: 'var(--bg-surface)',
-                border: '1px solid var(--border-medium)'
-              }}
-            >
-              <IconFolder size={16} color="var(--lime-primary)" />
-              + Create New Folder
-            </button>
-
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onSelectSpecialFilter('consistency')}
-              style={{
-                padding: '10px 16px',
-                fontWeight: 700,
-                fontSize: '0.84rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                background: 'transparent',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-secondary)'
-              }}
-            >
-              <IconTarget size={15} color="var(--lime-primary)" />
-              Consistency Tracker
-            </button>
-
-            <button
-              type="button"
-              className="btn"
-              onClick={() => onSelectSpecialFilter('github')}
-              style={{
-                padding: '10px 16px',
-                fontWeight: 700,
-                fontSize: '0.84rem',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                background: 'transparent',
-                border: '1px solid var(--border-subtle)',
-                color: 'var(--text-secondary)'
-              }}
-            >
-              <IconGitHub size={15} />
-              GitHub Tokens
-            </button>
-          </div>
-        </div>
-
-        {/* Existing Projects / Folders Quick Grid */}
-        {activeFolders.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h2 style={{ fontSize: '0.94rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', margin: 0 }}>
-                📁 Projects & Folders
-              </h2>
               <button
                 type="button"
                 className="btn btn-sm"
                 onClick={() => onOpenCreateFolderModal(null)}
-                style={{ fontSize: '0.74rem', padding: '3px 10px' }}
+                style={{ fontSize: '0.74rem', minHeight: '28px', padding: '3px 10px' }}
               >
-                + New Folder
+                <IconFolderPlus size={13} />
+                New Folder
               </button>
             </div>
+          </div>
 
+          {rootFolders.length === 0 ? (
+            <div
+              style={{
+                padding: '28px 20px',
+                borderRadius: 'var(--radius-card)',
+                border: '1px dashed var(--border-medium)',
+                background: 'var(--bg-surface)',
+                textAlign: 'center',
+                color: 'var(--text-secondary)',
+                fontSize: '0.84rem'
+              }}
+            >
+              No folders created yet. Click <strong>New Folder</strong> to organize your workspace.
+            </div>
+          ) : (
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(230px, 1fr))',
+                gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
                 gap: '12px'
               }}
             >
-              {activeFolders.map(folder => {
-                const folderColor = folder.color || '#10B981';
-                const folderNotesCount = items.filter(
-                  i => i.kind === 'note' && i.parentId === folder.id && !i.isDeleted && !isSampleOrPrototypeItem(i)
+              {rootFolders.map(folder => {
+                const folderColor = folder.color || '#34D399';
+                const descendantIds = getDescendantIds(items, folder.id);
+                const nestedNotesCount = items.filter(
+                  i => descendantIds.has(i.id) && i.kind === 'note' && !i.isDeleted && !isSampleOrPrototypeItem(i)
                 ).length;
                 const subfoldersCount = items.filter(
-                  i => i.kind === 'folder' && i.parentId === folder.id && !i.isDeleted && !isSampleOrPrototypeItem(i)
+                  i => descendantIds.has(i.id) && i.kind === 'folder' && !i.isDeleted && !isSampleOrPrototypeItem(i)
                 ).length;
 
                 return (
@@ -211,135 +222,175 @@ export const WorkspaceWelcome: React.FC<WorkspaceWelcomeProps> = ({
                     role="button"
                     tabIndex={0}
                     onClick={() => onSelectFolder(folder.id)}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectFolder(folder.id)}
                     style={{
                       background: 'var(--bg-surface-elevated)',
-                      border: '1.5px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-card, 12px)',
-                      padding: '14px 16px',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-card)',
+                      padding: '16px',
                       cursor: 'pointer',
                       display: 'flex',
-                      flexDirection: 'column',
-                      gap: '8px',
-                      transition: 'all 0.15s ease',
-                      boxShadow: 'var(--shadow-sm)'
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      transition: 'background-color var(--transition-fast), border-color var(--transition-fast)'
                     }}
                     onMouseEnter={(e) => {
+                      e.currentTarget.style.background = 'var(--bg-surface-hover)';
                       e.currentTarget.style.borderColor = folderColor;
-                      e.currentTarget.style.transform = 'translateY(-2px)';
                     }}
                     onMouseLeave={(e) => {
+                      e.currentTarget.style.background = 'var(--bg-surface-elevated)';
                       e.currentTarget.style.borderColor = 'var(--border-subtle)';
-                      e.currentTarget.style.transform = 'none';
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-                      <span
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                      <div
                         style={{
-                          width: '32px',
-                          height: '32px',
-                          borderRadius: '8px',
-                          background: `${folderColor}20`,
+                          width: '38px',
+                          height: '38px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: `${folderColor}22`,
                           color: folderColor,
-                          display: 'inline-flex',
+                          display: 'flex',
                           alignItems: 'center',
-                          justifyContent: 'center'
+                          justifyContent: 'center',
+                          flexShrink: 0
                         }}
                       >
-                        <IconFolder size={18} color={folderColor} />
-                      </span>
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-tertiary)', fontWeight: 600 }}>
-                        {folderNotesCount} notes {subfoldersCount > 0 ? `· ${subfoldersCount} subfolders` : ''}
-                      </span>
+                        <IconFolder size={19} color={folderColor} />
+                      </div>
+                      <div style={{ minWidth: 0 }}>
+                        <h3 style={{ fontSize: '0.9rem', fontWeight: 600, color: 'var(--text-main)', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                          {folder.title || 'Untitled Folder'}
+                        </h3>
+                        <p className="tabular-nums" style={{ fontSize: '0.72rem', color: 'var(--text-secondary)', margin: '2px 0 0 0', fontWeight: 500 }}>
+                          {nestedNotesCount} note{nestedNotesCount !== 1 ? 's' : ''}
+                          {subfoldersCount > 0 ? ` · ${subfoldersCount} subfolder${subfoldersCount !== 1 ? 's' : ''}` : ''}
+                        </p>
+                      </div>
                     </div>
-
-                    <div style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      {folder.title || 'Untitled Folder'}
-                    </div>
+                    <IconChevronRight size={16} color="var(--text-secondary)" />
                   </div>
                 );
               })}
             </div>
-          </div>
-        )}
+          )}
+        </section>
 
-        {/* Recent Notes Grid */}
+        {/* Recent Activity Grid */}
         {recentNotes.length > 0 && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+          <section aria-label="Recent Activity" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <h2 style={{ fontSize: '0.94rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--text-secondary)', margin: 0 }}>
-                🕒 Recent Notes
+              <h2 style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', margin: 0, letterSpacing: '-0.01em' }}>
+                Recent Activity
               </h2>
-              <span style={{ fontSize: '0.74rem', color: 'var(--text-tertiary)' }}>
-                Click note to open and edit
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-secondary)' }}>
+                Click note to open editor
               </span>
             </div>
 
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(260px, 1fr))',
+                gridTemplateColumns: isMobile ? '1fr' : 'repeat(2, minmax(0, 1fr))',
                 gap: '12px'
               }}
             >
               {recentNotes.map(note => {
-                const parentFolder = note.parentId ? items.find(i => i.id === note.parentId) : null;
+                const parentPath = getFolderBreadcrumb(note.parentId);
                 const hasImprovements = Array.isArray(note.blocks) && note.blocks.some(b => b.type === 'task_item');
+                const isSubnote = Boolean(note.parentId && items.some(p => p.id === note.parentId && p.kind === 'note'));
+                const docsCount = note.assetIds?.length || 0;
 
                 return (
-                  <div
+                  <article
                     key={note.id}
                     role="button"
                     tabIndex={0}
                     onClick={() => onSelectNote(note.id)}
+                    onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && onSelectNote(note.id)}
                     style={{
                       background: 'var(--bg-surface)',
-                      border: '1.5px solid var(--border-subtle)',
-                      borderRadius: 'var(--radius-card, 12px)',
-                      padding: '14px 16px',
+                      border: '1px solid var(--border-subtle)',
+                      borderRadius: 'var(--radius-card)',
+                      padding: '16px',
                       cursor: 'pointer',
                       display: 'flex',
                       flexDirection: 'column',
-                      gap: '8px',
-                      transition: 'all 0.15s ease',
-                      boxShadow: 'var(--shadow-sm)'
+                      justifyContent: 'space-between',
+                      gap: '12px',
+                      transition: 'background-color var(--transition-fast), border-color var(--transition-fast)'
                     }}
                     onMouseEnter={(e) => {
-                      e.currentTarget.style.borderColor = 'var(--lime-primary)';
-                      e.currentTarget.style.transform = 'translateY(-2px)';
+                      e.currentTarget.style.background = 'var(--bg-surface-elevated)';
+                      e.currentTarget.style.borderColor = 'var(--border-medium)';
                     }}
                     onMouseLeave={(e) => {
+                      e.currentTarget.style.background = 'var(--bg-surface)';
                       e.currentTarget.style.borderColor = 'var(--border-subtle)';
-                      e.currentTarget.style.transform = 'none';
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '6px' }}>
-                      <span style={{ fontWeight: 800, fontSize: '0.92rem', color: 'var(--text-main)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <span style={{ fontSize: '0.7rem', fontWeight: 600, color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {parentPath}
+                      </span>
+                      <h3 style={{ fontSize: '0.92rem', fontWeight: 700, color: 'var(--text-main)', margin: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                         {note.title || 'Untitled Note'}
-                      </span>
-                      {hasImprovements && (
-                        <span className="badge badge-lime" style={{ fontSize: '0.66rem', padding: '1px 6px', flexShrink: 0 }}>
-                          ⚡ Prompts
-                        </span>
-                      )}
+                      </h3>
+                      <p
+                        style={{
+                          fontSize: '0.78rem',
+                          color: 'var(--text-secondary)',
+                          lineHeight: 1.45,
+                          margin: '2px 0 0 0',
+                          display: '-webkit-box',
+                          WebkitLineClamp: 2,
+                          WebkitBoxOrient: 'vertical',
+                          overflow: 'hidden'
+                        }}
+                      >
+                        {note.plainText || 'No content yet. Click to start typing...'}
+                      </p>
                     </div>
 
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', lineHeight: 1.4, maxHeight: '38px', overflow: 'hidden' }}>
-                      {note.plainText || 'No content yet. Click to start typing...'}
-                    </div>
-
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.68rem', color: 'var(--text-tertiary)', marginTop: '4px' }}>
-                      <span>
-                        {parentFolder ? `📁 ${parentFolder.title}` : '🌐 Main Environment'}
+                    <footer
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: '8px',
+                        paddingTop: '8px',
+                        borderTop: '1px solid var(--border-subtle)'
+                      }}
+                    >
+                      <span className="tabular-nums" style={{ fontSize: '0.7rem', color: 'var(--text-secondary)', fontWeight: 500 }}>
+                        {formatShortDate(note.updatedAt)}
                       </span>
-                      <span>
-                        {new Date(note.updatedAt).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        {hasImprovements && (
+                          <span className="badge badge-lime" style={{ fontSize: '0.68rem' }}>
+                            <IconSparkles size={11} />
+                            Prompts
+                          </span>
+                        )}
+                        {isSubnote && (
+                          <span className="badge" style={{ fontSize: '0.68rem' }}>
+                            Sub-note
+                          </span>
+                        )}
+                        {docsCount > 0 && (
+                          <span className="badge" style={{ fontSize: '0.68rem' }}>
+                            {docsCount} doc{docsCount > 1 ? 's' : ''}
+                          </span>
+                        )}
+                      </div>
+                    </footer>
+                  </article>
                 );
               })}
             </div>
-          </div>
+          </section>
         )}
       </div>
     </div>

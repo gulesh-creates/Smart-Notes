@@ -252,7 +252,7 @@ export const ConsistencyCalendarView: React.FC<ConsistencyCalendarViewProps> = (
               color: 'var(--text-main)'
             }}
           >
-            <IconFlame size={15} color="var(--lime-primary)" />
+            <IconFlame size={15} color="var(--accent-text)" />
             {totalQualifyingDays} Qualifying Days this month
           </div>
           <div
@@ -359,7 +359,7 @@ export const ConsistencyCalendarView: React.FC<ConsistencyCalendarViewProps> = (
                   style={{
                     fontSize: '0.86rem',
                     fontWeight: isToday ? 800 : 700,
-                    color: isToday ? 'var(--lime-primary)' : 'var(--text-main)',
+                    color: isToday ? 'var(--accent-text)' : 'var(--text-main)',
                     background: isToday ? 'rgba(218, 253, 75, 0.15)' : 'transparent',
                     padding: isToday ? '1px 6px' : '0',
                     borderRadius: '6px'
@@ -488,7 +488,7 @@ export const ConsistencyCalendarView: React.FC<ConsistencyCalendarViewProps> = (
             {/* Modal Header */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: '20px' }}>
               <div>
-                <span style={{ fontSize: '0.74rem', color: 'var(--lime-primary)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+                <span style={{ fontSize: '0.74rem', color: 'var(--accent-text)', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
                   Date Details
                 </span>
                 <h2 style={{ fontSize: '1.25rem', fontWeight: 800, margin: '2px 0 0 0', color: 'var(--text-main)' }}>

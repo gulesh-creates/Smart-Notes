@@ -46,6 +46,7 @@ export const PriorityManager: React.FC<PriorityManagerProps> = ({
   // Modal states
   const [editingCategory, setEditingCategory] = useState<Partial<ConsistencyCategory> | null>(null);
   const [editingActivity, setEditingActivity] = useState<Partial<ConsistencyActivity> | null>(null);
+  const [pendingArchive, setPendingArchive] = useState<{ kind: 'category' | 'activity'; id: string } | null>(null);
 
   // Active non-archived categories & activities
   const categories = vault.categories.filter(c => !c.isArchived);
@@ -95,11 +96,8 @@ export const PriorityManager: React.FC<PriorityManagerProps> = ({
     setEditingCategory(null);
   };
 
-  const handleDeleteCategory = async (id: string) => {
-    if (confirm('Archive this category and its activities? Historical focus records will be preserved.')) {
-      const updated = await dbDeleteCategory(id);
-      onVaultUpdated(updated);
-    }
+  const handleDeleteCategory = (id: string) => {
+    setPendingArchive({ kind: 'category', id });
   };
 
   // --- Activity Handlers ---
@@ -153,11 +151,20 @@ export const PriorityManager: React.FC<PriorityManagerProps> = ({
     setEditingActivity(null);
   };
 
-  const handleDeleteActivity = async (id: string) => {
-    if (confirm('Archive this priority activity? Historical focus records will be preserved.')) {
-      const updated = await dbDeleteActivity(id);
+  const handleDeleteActivity = (id: string) => {
+    setPendingArchive({ kind: 'activity', id });
+  };
+
+  const confirmArchiveItem = async () => {
+    if (!pendingArchive) return;
+    if (pendingArchive.kind === 'category') {
+      const updated = await dbDeleteCategory(pendingArchive.id);
+      onVaultUpdated(updated);
+    } else {
+      const updated = await dbDeleteActivity(pendingArchive.id);
       onVaultUpdated(updated);
     }
+    setPendingArchive(null);
   };
 
   return (
@@ -210,7 +217,7 @@ export const PriorityManager: React.FC<PriorityManagerProps> = ({
               color: 'var(--text-main)'
             }}
           >
-            <IconClock size={14} color="var(--lime-primary)" />
+            <IconClock size={14} color="var(--accent-text)" />
             Total Daily: {dailyWorkloadMinutes} min/day
           </div>
 
@@ -423,7 +430,7 @@ export const PriorityManager: React.FC<PriorityManagerProps> = ({
                               fontSize: '0.82rem',
                               fontWeight: 800,
                               fontFamily: 'var(--font-mono)',
-                              color: 'var(--lime-primary)'
+                              color: 'var(--accent-text)'
                             }}
                           >
                             {act.minMinutes} min
@@ -660,7 +667,7 @@ export const PriorityManager: React.FC<PriorityManagerProps> = ({
                 <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
                   Minimum Daily Minutes
                 </label>
-                <span style={{ fontSize: '0.82rem', fontWeight: 800, fontFamily: 'var(--font-mono)', color: 'var(--lime-primary)' }}>
+                <span style={{ fontSize: '0.82rem', fontWeight: 800, fontFamily: 'var(--font-mono)', color: 'var(--accent-text)' }}>
                   {editingActivity.minMinutes || 5} min
                 </span>
               </div>
@@ -767,6 +774,57 @@ export const PriorityManager: React.FC<PriorityManagerProps> = ({
                 onClick={handleSaveActivity}
               >
                 Save Activity
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* In-app Archive Confirmation Modal */}
+      {pendingArchive && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'var(--bg-backdrop)',
+            backdropFilter: 'blur(6px)',
+            zIndex: 2500,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => setPendingArchive(null)}
+        >
+          <div
+            className="modal-card modal-shadow"
+            style={{
+              background: 'var(--bg-surface)',
+              border: '1px solid var(--border-subtle)',
+              borderRadius: 'var(--radius-card)',
+              padding: '20px 22px',
+              width: '100%',
+              maxWidth: '420px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: '14px'
+            }}
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 700, color: 'var(--text-main)' }}>
+              Archive {pendingArchive.kind === 'category' ? 'Category' : 'Priority Activity'}?
+            </h3>
+            <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
+              {pendingArchive.kind === 'category'
+                ? 'Archive this category and its activities? Historical focus records will be preserved.'
+                : 'Archive this priority activity? Historical focus records will be preserved.'}
+            </p>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+              <button type="button" className="btn btn-sm" onClick={() => setPendingArchive(null)}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn-sm btn-danger" onClick={confirmArchiveItem}>
+                Archive
               </button>
             </div>
           </div>

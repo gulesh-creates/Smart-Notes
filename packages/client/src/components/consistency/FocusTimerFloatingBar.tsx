@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { focusTimerEngine, FocusTimerSnapshot } from './FocusTimerEngine';
-import { IconPlay, IconPause, IconTarget } from '../icons/Icons';
+import { IconPlay, IconPause, IconMaximize } from '../icons/Icons';
 
 export interface FocusTimerFloatingBarProps {
   onOpenFocusView: () => void;
@@ -26,86 +26,70 @@ export const FocusTimerFloatingBar: React.FC<FocusTimerFloatingBarProps> = ({ on
 
   return (
     <div
+      role="region"
+      aria-label="Active focus timer mini-bar"
+      className="paper-highlight"
       style={{
         position: 'fixed',
         bottom: '24px',
         right: '24px',
-        zIndex: 9999,
-        background: 'var(--bg-surface-elevated)',
-        border: '1.5px solid var(--lime-primary)',
-        boxShadow: 'var(--shadow-float)',
+        zIndex: 2200,
+        background: 'var(--bg-surface)',
+        border: '1px solid var(--accent-soft-border)',
         borderRadius: 'var(--radius-pill)',
-        padding: '8px 16px',
+        padding: '8px 14px',
         display: 'flex',
         alignItems: 'center',
         gap: '12px',
-        cursor: 'pointer',
-        animation: 'fadeIn 0.2s ease-out'
+        cursor: 'pointer'
       }}
       onClick={onOpenFocusView}
-      title="Click to open Focus Timer"
+      title="Open Focus Timer"
     >
-      <div
+      <span
+        className={!isPaused ? 'pulse-dot' : undefined}
         style={{
-          width: '10px',
-          height: '10px',
+          width: '9px',
+          height: '9px',
           borderRadius: '50%',
           background: isPaused ? 'var(--warning)' : isCheckpoint ? 'var(--info)' : 'var(--lime-primary)',
-          boxShadow: isPaused ? 'none' : '0 0 8px var(--lime-primary)'
+          flexShrink: 0
         }}
       />
 
-      <div style={{ display: 'flex', flexDirection: 'column' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ fontSize: '0.8rem', fontWeight: 700, color: 'var(--text-main)' }}>
-            {snapshot.activityTitle || 'Focus Session'}
-          </span>
-          <span
-            style={{
-              fontSize: '0.7rem',
-              color: 'var(--text-tertiary)',
-              textTransform: 'uppercase',
-              letterSpacing: '0.04em'
-            }}
-          >
-            {isBreak ? 'Rest' : isCheckpoint ? 'Checkpoint' : `Stage ${snapshot.stage}`}
-          </span>
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--text-main)' }}>
+          {snapshot.activityTitle || 'Focus Session'}
+        </span>
+        <span className="badge badge-lime" style={{ fontSize: '0.68rem' }}>
+          {isBreak ? 'Rest' : isCheckpoint ? 'Done' : `Stage ${snapshot.stage}`}
+        </span>
       </div>
 
-      <div
+      <span
+        className="tabular-nums"
         style={{
           fontFamily: 'var(--font-mono)',
-          fontWeight: 800,
-          fontSize: '1rem',
-          color: isCheckpoint ? 'var(--lime-primary)' : 'var(--text-main)',
-          padding: '2px 8px',
-          borderRadius: 'var(--radius-xs)',
-          background: 'var(--bg-card)'
+          fontWeight: 700,
+          fontSize: '0.88rem',
+          color: isCheckpoint ? 'var(--accent-text)' : 'var(--text-main)'
         }}
       >
         {isCheckpoint ? 'Done!' : timeFormatted}
-      </div>
+      </span>
 
-      <div
-        style={{ display: 'flex', gap: '4px' }}
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div style={{ display: 'flex', gap: '4px' }} onClick={(e) => e.stopPropagation()}>
         {!isCheckpoint && (
           <button
             type="button"
-            className="btn btn-icon btn-sm"
-            style={{
-              width: '28px',
-              height: '28px',
-              borderRadius: '50%',
-              background: 'var(--bg-surface-subtle)'
-            }}
+            className="btn btn-primary btn-icon btn-sm"
+            style={{ width: '28px', height: '28px', minHeight: '28px', borderRadius: '50%' }}
             onClick={() => {
               if (isPaused) focusTimerEngine.resume();
               else focusTimerEngine.pause();
             }}
             title={isPaused ? 'Resume' : 'Pause'}
+            aria-label={isPaused ? 'Resume' : 'Pause'}
           >
             {isPaused ? <IconPlay size={12} /> : <IconPause size={12} />}
           </button>
@@ -114,20 +98,14 @@ export const FocusTimerFloatingBar: React.FC<FocusTimerFloatingBarProps> = ({ on
         <button
           type="button"
           className="btn btn-icon btn-sm"
-          style={{
-            width: '28px',
-            height: '28px',
-            borderRadius: '50%',
-            background: 'var(--lime-primary)',
-            color: 'var(--text-on-lime)'
-          }}
+          style={{ width: '28px', height: '28px', minHeight: '28px', borderRadius: '50%' }}
           onClick={onOpenFocusView}
-          title="Open Focus Workspace"
+          title="Expand Focus Timer"
+          aria-label="Expand Focus Timer"
         >
-          <IconTarget size={14} />
+          <IconMaximize size={13} />
         </button>
       </div>
     </div>
   );
 };
-

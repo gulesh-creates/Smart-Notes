@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import { UserAccount } from '@smartnotes/shared';
 import {
-  IconSun, IconMoon, IconMonitor, IconExport,
-  IconClose, IconTrash
+  IconSettings,
+  IconSun,
+  IconMoon,
+  IconMonitor,
+  IconExport,
+  IconClose,
+  IconTrash
 } from '../icons/Icons';
 import { exportLibraryToZip, inspectZipBackupForRestore, applyRestoreFromZip, RestorePreview } from '../../export/archiveEngine';
 import { dbClearAllData, dbGetAllItems, dbDeleteItem } from '../../storage/db';
@@ -19,6 +24,7 @@ export interface SyncSettingsModalProps {
   onLogout: () => void;
   onRefreshData: () => void;
   onShowToast: (msg: string) => void;
+  onOpenMobilePreview?: () => void;
 }
 
 export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
@@ -31,19 +37,22 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   onGoogleLogin,
   onLogout,
   onRefreshData,
-  onShowToast
+  onShowToast,
+  onOpenMobilePreview
 }) => {
   const [activeTab, setActiveTab] = useState<'account' | 'appearance' | 'backup'>('account');
 
-  // Google Auth State
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
 
-  // Backup / Restore State
   const [exportProgress, setExportProgress] = useState<{ percent: number; msg: string } | null>(null);
   const [restorePreview, setRestorePreview] = useState<RestorePreview | null>(null);
   const [restoreFile, setRestoreFile] = useState<File | null>(null);
   const [restoreLoading, setRestoreLoading] = useState(false);
+  const [backupError, setBackupError] = useState('');
+
+  // Inline danger confirmation state (replaces window.confirm)
+  const [pendingDangerAction, setPendingDangerAction] = useState<'purge' | 'reset' | null>(null);
 
   if (!isOpen) return null;
 
@@ -66,6 +75,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   };
 
   const handleExport = async () => {
+    setBackupError('');
     try {
       const { blob, filename } = await exportLibraryToZip((pct, msg) => {
         setExportProgress({ percent: pct, msg });
@@ -84,7 +94,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       setTimeout(() => setExportProgress(null), 2000);
     } catch (err: any) {
       setExportProgress(null);
-      alert('Export failed: ' + err.message);
+      setBackupError('Export failed: ' + err.message);
     }
   };
 
@@ -92,6 +102,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
 
+    setBackupError('');
     setRestoreFile(file);
     const preview = await inspectZipBackupForRestore(file);
     setRestorePreview(preview);
@@ -101,6 +112,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   const handleApplyRestore = async () => {
     if (!restoreFile || !restorePreview?.manifest) return;
     setRestoreLoading(true);
+    setBackupError('');
     try {
       await applyRestoreFromZip(restoreFile, restorePreview.manifest, (pct, msg) => {
         setExportProgress({ percent: pct, msg });
@@ -112,32 +124,39 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       onShowToast('Library restored successfully');
     } catch (err: any) {
       setExportProgress(null);
-      alert('Restore failed: ' + err.message);
+      setBackupError('Restore failed: ' + err.message);
     } finally {
       setRestoreLoading(false);
     }
   };
 
-  const handlePurgeSampleData = async () => {
-    if (window.confirm('Purge all demo/prototype sample items from database and trash? Your personal notes will be kept safe.')) {
+  const executeDangerAction = async () => {
+    if (pendingDangerAction === 'purge') {
       const all = await dbGetAllItems(true);
       const toDelete = all.filter(i => isSampleOrPrototypeItem(i));
       for (const item of toDelete) {
         await dbDeleteItem(item.id);
       }
       onRefreshData();
-      onShowToast(`Purged ${toDelete.length} sample/prototype items`);
-    }
-  };
-
-  const handleResetData = async () => {
-    if (window.confirm('Wipe all local notes, folders, and documents? This cannot be undone.')) {
+      onShowToast(`Purged ${toDelete.length} demo/sample items`);
+      setPendingDangerAction(null);
+    } else if (pendingDangerAction === 'reset') {
       await dbClearAllData();
       onRefreshData();
-      onShowToast('All local data wiped');
+      onShowToast('All local vault data cleared');
+      setPendingDangerAction(null);
       onClose();
     }
   };
+
+  const userInitials = currentUser?.displayName
+    ? currentUser.displayName
+        .split(' ')
+        .map(p => p[0])
+        .join('')
+        .slice(0, 2)
+        .toUpperCase()
+    : 'SN';
 
   return (
     <div
@@ -145,7 +164,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(18, 36, 26, 0.7)',
+        background: 'var(--bg-backdrop)',
         backdropFilter: 'blur(6px)',
         zIndex: 2500,
         display: 'flex',
@@ -155,16 +174,18 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       }}
       onClick={onClose}
     >
-      <div
-        className="modal-card"
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="settings-modal-title"
+        className="modal-card modal-shadow"
         style={{
           width: '100%',
-          maxWidth: '560px',
+          maxWidth: '640px',
           maxHeight: '90vh',
           background: 'var(--bg-surface)',
           borderRadius: 'var(--radius-card)',
           border: '1px solid var(--border-subtle)',
-          boxShadow: 'var(--shadow-modal)',
           display: 'flex',
           flexDirection: 'column',
           overflow: 'hidden'
@@ -172,126 +193,192 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
         onClick={e => e.stopPropagation()}
       >
         {/* Header */}
-        <div style={{ padding: '16px 22px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div>
-            <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: 'var(--text-main)', margin: 0 }}>
-              Settings & Cloud Account
-            </h2>
-            <div style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '2px' }}>
-              {stats.notesCount} personal note{stats.notesCount !== 1 ? 's' : ''} &bull; {stats.foldersCount} folder{stats.foldersCount !== 1 ? 's' : ''}
+        <header style={{ padding: '16px 22px', borderBottom: '1px solid var(--border-subtle)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexShrink: 0 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+            <div
+              style={{
+                width: '38px',
+                height: '38px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-surface-elevated)',
+                border: '1px solid var(--border-subtle)',
+                color: 'var(--accent-text)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                flexShrink: 0
+              }}
+            >
+              <IconSettings size={19} />
+            </div>
+            <div>
+              <h2 id="settings-modal-title" style={{ fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)', margin: 0 }}>
+                Workspace Settings
+              </h2>
+              <div className="tabular-nums" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                {stats.notesCount} note{stats.notesCount !== 1 ? 's' : ''} · {stats.foldersCount} folder{stats.foldersCount !== 1 ? 's' : ''} · {stats.assetsCount} doc{stats.assetsCount !== 1 ? 's' : ''}
+              </div>
             </div>
           </div>
-          <button type="button" className="btn btn-icon btn-sm" onClick={onClose}>
+          <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
             <IconClose size={16} />
           </button>
-        </div>
+        </header>
 
-        {/* Tabs Bar */}
+        {/* Segmented Tabs Bar */}
         <div
+          className="settings-modal-tabs no-scrollbar"
           style={{
-            display: 'flex',
+            padding: '10px 22px',
             borderBottom: '1px solid var(--border-subtle)',
-            background: 'var(--bg-surface-subtle)',
-            padding: '0 8px',
+            background: 'var(--bg-canvas)',
             overflowX: 'auto',
-            whiteSpace: 'nowrap',
-            WebkitOverflowScrolling: 'touch',
-            scrollbarWidth: 'none',
             flexShrink: 0
           }}
         >
-          {[
-            { id: 'account', label: 'Cloud Account' },
-            { id: 'appearance', label: 'Appearance' },
-            { id: 'backup', label: 'Export & Restore' }
-          ].map(tab => (
-            <button
-              key={tab.id}
-              type="button"
-              style={{
-                padding: '10px 14px',
-                border: 'none',
-                background: 'transparent',
-                fontSize: '0.82rem',
-                fontWeight: activeTab === tab.id ? 700 : 500,
-                color: activeTab === tab.id ? 'var(--text-main)' : 'var(--text-secondary)',
-                borderBottom: activeTab === tab.id ? '2px solid var(--lime-primary)' : '2px solid transparent',
-                cursor: 'pointer',
-                flexShrink: 0,
-                whiteSpace: 'nowrap'
-              }}
-              onClick={() => setActiveTab(tab.id as any)}
-            >
-              {tab.label}
-            </button>
-          ))}
+          <div
+            role="tablist"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              padding: '3px',
+              borderRadius: 'var(--radius-pill)',
+              background: 'var(--bg-surface-elevated)',
+              border: '1px solid var(--border-subtle)',
+              gap: '4px'
+            }}
+          >
+            {[
+              { id: 'account', label: 'Cloud Account' },
+              { id: 'appearance', label: 'Appearance' },
+              { id: 'backup', label: 'Backup & Data' }
+            ].map(tab => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  style={{
+                    padding: '6px 14px',
+                    borderRadius: 'var(--radius-pill)',
+                    border: 'none',
+                    background: isActive ? 'var(--lime-primary)' : 'transparent',
+                    color: isActive ? 'var(--text-on-lime)' : 'var(--text-secondary)',
+                    fontSize: '0.76rem',
+                    fontWeight: isActive ? 700 : 500,
+                    cursor: 'pointer',
+                    whiteSpace: 'nowrap',
+                    transition: 'all var(--transition-fast)'
+                  }}
+                  onClick={() => {
+                    setActiveTab(tab.id as any);
+                    setPendingDangerAction(null);
+                  }}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Tab Content */}
+        {/* Scrollable Tab Body */}
         <div style={{ padding: '20px 22px', overflowY: 'auto', flex: 1 }}>
-          {/* TAB 1: GOOGLE ACCOUNT & CLOUD SYNC */}
+          {/* TAB 1: CLOUD ACCOUNT */}
           {activeTab === 'account' && (
-            <div>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
               {currentUser ? (
-                <div style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '18px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
-                    <div>
-                      <div style={{ fontSize: '1rem', fontWeight: 800, color: 'var(--text-main)' }}>{currentUser.displayName}</div>
-                      <div style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: '2px' }}>{currentUser.email}</div>
-                    </div>
-                    <span className="badge badge-lime">Authorized Account</span>
-                  </div>
-                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', marginBottom: '16px', lineHeight: 1.5 }}>
-                    Your notes, attachments, and consistency tracker are automatically synced with Firebase cloud under this authorized account.
-                  </p>
-                  <button type="button" className="btn btn-sm" onClick={handleSignOut} style={{ color: 'var(--danger)', borderColor: 'var(--border-subtle)' }}>
-                    Sign Out
-                  </button>
-                </div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div style={{ background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '18px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                      <span style={{ fontSize: '0.92rem', fontWeight: 800, color: 'var(--text-main)' }}>
-                        Secure Gmail Sign-In
-                      </span>
-                    </div>
-                    <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 16px 0', lineHeight: 1.5 }}>
-                      This Smart Notes workspace is private and strictly restricted. Authorized accounts (<strong>gulesh.patel.csit@gmail.com</strong> & <strong>gulesh788@gmail.com</strong>) share the exact same cloud backup data across all your PC and mobile devices.
-                    </p>
-
-                    {authError && (
-                      <div style={{ background: 'var(--danger-bg)', border: '1px solid var(--danger)', borderRadius: 'var(--radius-sm)', padding: '10px 14px', fontSize: '0.82rem', color: 'var(--danger)', marginBottom: '16px' }}>
-                        {authError}
+                <div
+                  style={{
+                    background: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-card)',
+                    padding: '18px',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '14px'
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <div
+                        style={{
+                          width: '42px',
+                          height: '42px',
+                          borderRadius: '50%',
+                          background: 'var(--accent-soft-bg)',
+                          color: 'var(--accent-text)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 700,
+                          fontSize: '0.88rem',
+                          flexShrink: 0
+                        }}
+                      >
+                        {userInitials}
                       </div>
-                    )}
-
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={handleGoogleSignIn}
-                      disabled={authLoading}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: '10px',
-                        width: '100%',
-                        padding: '12px 18px',
-                        fontSize: '0.92rem',
-                        fontWeight: 800,
-                        borderRadius: '8px'
-                      }}
-                    >
-                      <svg width="18" height="18" viewBox="0 0 24 24">
-                        <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                        <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                        <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                        <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-                      </svg>
-                      {authLoading ? 'Connecting to Google...' : 'Sign in with Google (Gmail)'}
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-main)' }}>{currentUser.displayName || 'Authorized User'}</span>
+                          <span className="badge badge-synced">Authorized</span>
+                        </div>
+                        <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                          {currentUser.email}
+                        </div>
+                      </div>
+                    </div>
+                    <button type="button" className="btn btn-sm btn-danger" onClick={handleSignOut}>
+                      Sign Out
                     </button>
                   </div>
+                  <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: 0 }}>
+                    Notes, attachments, GitHub tokens, and Consistency Tracker vaults automatically sync with Firebase Cloud across your authorized devices.
+                  </p>
+                </div>
+              ) : (
+                <div
+                  style={{
+                    background: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    borderRadius: 'var(--radius-card)',
+                    padding: '18px'
+                  }}
+                >
+                  <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '6px' }}>
+                    Secure Gmail Sign-In
+                  </div>
+                  <p style={{ fontSize: '0.8rem', color: 'var(--text-secondary)', margin: '0 0 16px 0', lineHeight: 1.5 }}>
+                    This workspace is restricted to authorized accounts (<strong>gulesh.patel.csit@gmail.com</strong> & <strong>gulesh788@gmail.com</strong>), sharing the same cloud backup seamlessly.
+                  </p>
+
+                  {authError && (
+                    <div
+                      style={{
+                        background: 'var(--danger-bg)',
+                        border: '1px solid var(--danger-border)',
+                        borderRadius: 'var(--radius-sm)',
+                        padding: '10px 14px',
+                        fontSize: '0.8rem',
+                        color: 'var(--danger-text)',
+                        marginBottom: '14px'
+                      }}
+                    >
+                      {authError}
+                    </div>
+                  )}
+
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={handleGoogleSignIn}
+                    disabled={authLoading}
+                    style={{ width: '100%', padding: '10px 18px', fontWeight: 700 }}
+                  >
+                    {authLoading ? 'Connecting to Google...' : 'Sign in with Google'}
+                  </button>
                 </div>
               )}
             </div>
@@ -299,89 +386,208 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
 
           {/* TAB 2: APPEARANCE */}
           {activeTab === 'appearance' && (
-            <div>
-              <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '14px' }}>Theme Preference</div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '20px' }}>
-                {[
-                  { id: 'light', label: 'Light', icon: IconSun },
-                  { id: 'dark', label: 'Dark', icon: IconMoon },
-                  { id: 'system', label: 'System', icon: IconMonitor }
-                ].map(th => {
-                  const Icon = th.icon;
-                  const isSel = currentTheme === th.id;
-                  return (
-                    <button
-                      key={th.id}
-                      type="button"
-                      style={{
-                        padding: '14px',
-                        borderRadius: 'var(--radius-sm)',
-                        border: isSel ? '2px solid var(--lime-primary)' : '1px solid var(--border-medium)',
-                        background: isSel ? 'var(--bg-surface-subtle)' : 'var(--bg-surface-elevated)',
-                        color: isSel ? 'var(--text-main)' : 'var(--text-secondary)',
-                        cursor: 'pointer',
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        gap: '6px',
-                        fontWeight: isSel ? 700 : 500
-                      }}
-                      onClick={() => onThemeChange(th.id as any)}
-                    >
-                      <Icon size={20} color={isSel ? 'var(--lime-primary)' : 'currentColor'} />
-                      <span style={{ fontSize: '0.8rem' }}>{th.label}</span>
-                    </button>
-                  );
-                })}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              <div>
+                <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '12px' }}>
+                  Theme Appearance
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '12px' }}>
+                  {/* Light Card */}
+                  <button
+                    type="button"
+                    onClick={() => onThemeChange('light')}
+                    style={{
+                      padding: '12px',
+                      borderRadius: 'var(--radius-card)',
+                      border: currentTheme === 'light' ? '2px solid var(--lime-primary)' : '1px solid var(--border-subtle)',
+                      background: 'var(--bg-surface-elevated)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <div style={{ width: '100%', height: '54px', borderRadius: 'var(--radius-sm)', background: '#F4F6F0', border: '1px solid #E2E8DC', padding: '6px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <div style={{ width: '48%', height: '7px', borderRadius: '4px', background: '#256D1B' }} />
+                      <div style={{ width: '100%', height: '24px', borderRadius: '4px', background: '#FFFFFF', border: '1px solid #E2E8DC' }} />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600, color: currentTheme === 'light' ? 'var(--accent-text)' : 'var(--text-main)' }}>
+                      <IconSun size={14} />
+                      <span>Light {currentTheme === 'light' ? '(Active)' : ''}</span>
+                    </div>
+                  </button>
+
+                  {/* Dark Card */}
+                  <button
+                    type="button"
+                    onClick={() => onThemeChange('dark')}
+                    style={{
+                      padding: '12px',
+                      borderRadius: 'var(--radius-card)',
+                      border: currentTheme === 'dark' ? '2px solid var(--lime-primary)' : '1px solid var(--border-subtle)',
+                      background: 'var(--bg-surface-elevated)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <div style={{ width: '100%', height: '54px', borderRadius: 'var(--radius-sm)', background: '#0C110E', border: '1px solid #253028', padding: '6px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      <div style={{ width: '48%', height: '7px', borderRadius: '4px', background: '#B9F32A' }} />
+                      <div style={{ width: '100%', height: '24px', borderRadius: '4px', background: '#131A15', border: '1px solid #253028' }} />
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600, color: currentTheme === 'dark' ? 'var(--accent-text)' : 'var(--text-main)' }}>
+                      <IconMoon size={14} />
+                      <span>Dark {currentTheme === 'dark' ? '(Active)' : ''}</span>
+                    </div>
+                  </button>
+
+                  {/* System Card */}
+                  <button
+                    type="button"
+                    onClick={() => onThemeChange('system')}
+                    style={{
+                      padding: '12px',
+                      borderRadius: 'var(--radius-card)',
+                      border: currentTheme === 'system' ? '2px solid var(--lime-primary)' : '1px solid var(--border-subtle)',
+                      background: 'var(--bg-surface-elevated)',
+                      cursor: 'pointer',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px',
+                      textAlign: 'left'
+                    }}
+                  >
+                    <div style={{ width: '100%', height: '54px', borderRadius: 'var(--radius-sm)', overflow: 'hidden', border: '1px solid var(--border-subtle)', display: 'grid', gridTemplateColumns: '1fr 1fr' }}>
+                      <div style={{ background: '#F4F6F0', padding: '6px' }}>
+                        <div style={{ width: '80%', height: '7px', borderRadius: '4px', background: '#256D1B' }} />
+                      </div>
+                      <div style={{ background: '#0C110E', padding: '6px' }}>
+                        <div style={{ width: '80%', height: '7px', borderRadius: '4px', background: '#B9F32A' }} />
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.8rem', fontWeight: 600, color: currentTheme === 'system' ? 'var(--accent-text)' : 'var(--text-main)' }}>
+                      <IconMonitor size={14} />
+                      <span>System {currentTheme === 'system' ? '(Active)' : ''}</span>
+                    </div>
+                  </button>
+                </div>
               </div>
+
+              {onOpenMobilePreview && (
+                <div
+                  style={{
+                    padding: '14px 16px',
+                    borderRadius: 'var(--radius-card)',
+                    background: 'var(--bg-surface-elevated)',
+                    border: '1px solid var(--border-subtle)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: '12px'
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--text-main)' }}>Android Mobile Layout Preview</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>Switch desktop window temporarily to mobile touch layout.</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    onClick={() => {
+                      onOpenMobilePreview();
+                      onClose();
+                    }}
+                  >
+                    <IconMonitor size={14} />
+                    Preview Mobile
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          {/* TAB 3: EXPORT & RESTORE */}
+          {/* TAB 3: BACKUP & DATA */}
           {activeTab === 'backup' && (
-            <div>
-              <div style={{ marginBottom: '24px' }}>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '4px' }}>Full Library ZIP Export</div>
-                <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                  Downloads a complete ZIP archive preserving folder directories, child-note hierarchy, Markdown & HTML documents, attachments, and manifest.json.
-                </p>
-                <button type="button" className="btn btn-primary btn-sm" onClick={handleExport}>
-                  <IconExport size={14} />
-                  Export All (ZIP)
-                </button>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+              {backupError && (
+                <div style={{ padding: '10px 14px', borderRadius: 'var(--radius-sm)', background: 'var(--danger-bg)', border: '1px solid var(--danger-border)', color: 'var(--danger-text)', fontSize: '0.78rem' }}>
+                  {backupError}
+                </div>
+              )}
+
+              {/* Export Card */}
+              <div
+                style={{
+                  padding: '16px',
+                  borderRadius: 'var(--radius-card)',
+                  background: 'var(--bg-surface-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
+                  <div>
+                    <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>Full Library ZIP Export</div>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                      Preserves folder directories, Markdown/HTML documents, prompts, and binary attachments.
+                    </div>
+                  </div>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={handleExport}>
+                    <IconExport size={14} />
+                    Export ZIP
+                  </button>
+                </div>
                 {exportProgress && (
-                  <div style={{ marginTop: '10px', fontSize: '0.76rem', color: 'var(--text-secondary)' }}>
-                    <div>{exportProgress.msg}</div>
-                    <div style={{ height: '4px', background: 'var(--border-subtle)', borderRadius: '2px', marginTop: '4px', overflow: 'hidden' }}>
-                      <div style={{ width: `${exportProgress.percent}%`, height: '100%', background: 'var(--lime-primary)' }} />
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)' }}>
+                    <div className="tabular-nums">{exportProgress.msg} ({exportProgress.percent}%)</div>
+                    <div style={{ height: '5px', background: 'var(--bg-surface)', borderRadius: '999px', marginTop: '5px', overflow: 'hidden' }}>
+                      <div style={{ width: `${exportProgress.percent}%`, height: '100%', background: 'var(--synced)' }} />
                     </div>
                   </div>
                 )}
               </div>
 
-              <div style={{ paddingTop: '20px', borderTop: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)', marginBottom: '4px' }}>Restore from Backup ZIP</div>
-                <p style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '12px' }}>
-                  Validates archive paths against directory traversal (..), checks manifest version, and previews items before applying.
-                </p>
-                <input type="file" accept=".zip" onChange={handleRestoreFileSelected} style={{ fontSize: '0.82rem' }} />
+              {/* Restore Card */}
+              <div
+                style={{
+                  padding: '16px',
+                  borderRadius: 'var(--radius-card)',
+                  background: 'var(--bg-surface-elevated)',
+                  border: '1px solid var(--border-subtle)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '10px'
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.88rem', fontWeight: 700, color: 'var(--text-main)' }}>Restore from Backup ZIP</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Validates archive manifest & path safety before restoring items.
+                  </div>
+                </div>
+                <input type="file" accept=".zip" onChange={handleRestoreFileSelected} style={{ fontSize: '0.8rem', color: 'var(--text-secondary)' }} />
 
                 {restorePreview && (
-                  <div style={{ marginTop: '14px', background: 'var(--bg-surface-elevated)', border: '1px solid var(--border-medium)', borderRadius: 'var(--radius-sm)', padding: '12px' }}>
-                    <div style={{ fontSize: '0.84rem', fontWeight: 700, color: restorePreview.isValid ? 'var(--lime-primary)' : 'var(--danger)', marginBottom: '6px' }}>
+                  <div style={{ marginTop: '4px', background: 'var(--bg-surface)', border: '1px solid var(--border-subtle)', borderRadius: 'var(--radius-md)', padding: '12px' }}>
+                    <div style={{ fontSize: '0.82rem', fontWeight: 700, color: restorePreview.isValid ? 'var(--synced-text)' : 'var(--danger-text)', marginBottom: '6px' }}>
                       {restorePreview.isValid ? 'Archive Verified Valid' : 'Archive Validation Failed'}
                     </div>
                     {restorePreview.isValid ? (
                       <>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--text-secondary)', marginBottom: '10px' }}>
-                          Ready to restore {restorePreview.manifest?.items?.length || 0} items and {restorePreview.manifest?.assets?.length || 0} binary documents.
+                        <div className="tabular-nums" style={{ fontSize: '0.76rem', color: 'var(--text-secondary)', marginBottom: '10px' }}>
+                          Ready to restore {restorePreview.manifest?.items?.length || 0} items and {restorePreview.manifest?.assets?.length || 0} documents.
                         </div>
                         <button type="button" className="btn btn-sm btn-primary" onClick={handleApplyRestore} disabled={restoreLoading}>
                           {restoreLoading ? 'Applying Restore...' : 'Apply Restore'}
                         </button>
                       </>
                     ) : (
-                      <div style={{ fontSize: '0.76rem', color: 'var(--danger)' }}>
+                      <div style={{ fontSize: '0.74rem', color: 'var(--danger-text)' }}>
                         {restorePreview.warnings.join('; ')}
                       </div>
                     )}
@@ -389,31 +595,75 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                 )}
               </div>
 
-              {/* Danger Zone */}
-              <div style={{ marginTop: '24px', paddingTop: '16px', borderTop: '1px solid var(--border-subtle)' }}>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: 'var(--danger)', marginBottom: '8px' }}>Danger Zone</div>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <button type="button" className="btn btn-sm" onClick={handlePurgeSampleData} style={{ color: 'var(--danger)', borderColor: 'var(--border-subtle)' }}>
-                    <IconTrash size={14} />
-                    Purge All Demo/Sample Data
-                  </button>
-                  <button type="button" className="btn btn-sm" onClick={handleResetData} style={{ color: 'var(--danger)', borderColor: 'var(--danger)' }}>
-                    <IconTrash size={14} />
-                    Reset All Local Data
-                  </button>
+              {/* Danger Zone (In-app Confirmation, ZERO window.confirm) */}
+              <div
+                style={{
+                  padding: '16px',
+                  borderRadius: 'var(--radius-card)',
+                  background: 'var(--danger-bg)',
+                  border: '1px solid var(--danger-border)',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '12px'
+                }}
+              >
+                <div>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--danger-text)' }}>Danger Zone</div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: '2px' }}>
+                    Purge leftover prototype items or wipe the local IndexedDB cache.
+                  </div>
                 </div>
+
+                {pendingDangerAction ? (
+                  <div
+                    style={{
+                      padding: '12px',
+                      borderRadius: 'var(--radius-md)',
+                      background: 'var(--bg-surface)',
+                      border: '1px solid var(--danger-border)',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '10px'
+                    }}
+                  >
+                    <span style={{ fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-main)' }}>
+                      {pendingDangerAction === 'purge'
+                        ? 'Confirm purging all sample/prototype items from local storage and Trash?'
+                        : 'Confirm wiping ALL local notes, folders, and attachments? Cloud backup remains safe unless overwritten.'}
+                    </span>
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                      <button type="button" className="btn btn-sm" onClick={() => setPendingDangerAction(null)}>
+                        Cancel
+                      </button>
+                      <button type="button" className="btn btn-sm btn-danger" onClick={executeDangerAction}>
+                        Confirm {pendingDangerAction === 'purge' ? 'Purge' : 'Reset'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-sm btn-danger" onClick={() => setPendingDangerAction('purge')}>
+                      <IconTrash size={13} />
+                      Purge Demo Data
+                    </button>
+                    <button type="button" className="btn btn-sm btn-danger" onClick={() => setPendingDangerAction('reset')}>
+                      <IconTrash size={13} />
+                      Reset Local Vault
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           )}
         </div>
 
         {/* Footer */}
-        <div style={{ padding: '12px 22px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', background: 'var(--bg-surface-subtle)' }}>
-          <button type="button" className="btn btn-sm btn-primary" onClick={onClose}>
+        <footer style={{ padding: '12px 22px', borderTop: '1px solid var(--border-subtle)', display: 'flex', justifyContent: 'flex-end', background: 'var(--bg-surface)', flexShrink: 0 }}>
+          <button type="button" className="btn btn-sm btn-primary" onClick={onClose} style={{ minHeight: '36px', padding: '0 20px' }}>
             Done
           </button>
-        </div>
-      </div>
+        </footer>
+      </section>
     </div>
   );
 };

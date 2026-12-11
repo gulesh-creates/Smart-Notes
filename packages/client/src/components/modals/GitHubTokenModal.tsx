@@ -447,7 +447,7 @@ export const GitHubTokenModal: React.FC<GitHubTokenModalProps> = ({
               className="btn btn-primary"
               style={{
                 background: 'var(--lime-primary)',
-                color: '#000000',
+                color: 'var(--text-on-lime)',
                 fontWeight: 700,
                 padding: '8px 20px',
                 display: 'flex',

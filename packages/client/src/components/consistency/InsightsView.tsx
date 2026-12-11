@@ -225,7 +225,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ vault, onVaultUpdate
             {activeTab === 'monthly' ? 'Past 35 Days Work' : activeTab === 'daily' ? 'Today Focus Work' : 'Past 7 Days Work'}
           </span>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', flexWrap: 'nowrap' }}>
-            <span style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--lime-primary)', fontFamily: 'var(--font-mono)', lineHeight: 1.1 }}>
+            <span style={{ fontSize: '1.8rem', fontWeight: 800, color: 'var(--accent-text)', fontFamily: 'var(--font-mono)', lineHeight: 1.1 }}>
               {activeTab === 'monthly' ? Math.round(monthlyTotalMinutes * 10) / 10 : activeTab === 'daily' ? Math.round(todayTotalMinutes * 10) / 10 : Math.round(weeklyTotalMinutes * 10) / 10}
             </span>
             <span style={{ fontSize: '0.95rem', fontWeight: 700, color: 'var(--text-secondary)' }}>
@@ -321,7 +321,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ vault, onVaultUpdate
                         fontSize: '0.75rem',
                         fontWeight: 700,
                         fontFamily: 'var(--font-mono)',
-                        color: isQualifying ? 'var(--lime-primary)' : 'var(--text-tertiary)'
+                        color: isQualifying ? 'var(--accent-text)' : 'var(--text-tertiary)'
                       }}
                     >
                       {Math.round(day.metrics.actualMinutes * 10) / 10}m
@@ -344,7 +344,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ vault, onVaultUpdate
                       style={{
                         fontSize: '0.75rem',
                         fontWeight: day.dateKey === todayKey ? 800 : 600,
-                        color: day.dateKey === todayKey ? 'var(--lime-primary)' : 'var(--text-secondary)'
+                        color: day.dateKey === todayKey ? 'var(--accent-text)' : 'var(--text-secondary)'
                       }}
                     >
                       {day.dayName}
@@ -529,7 +529,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ vault, onVaultUpdate
                         Started at {timeStr} • {sess.stagesCompleted} stages completed
                       </div>
                     </div>
-                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--lime-primary)' }}>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-text)' }}>
                       +{mins} min
                     </span>
                   </div>
@@ -562,7 +562,7 @@ export const InsightsView: React.FC<InsightsViewProps> = ({ vault, onVaultUpdate
             </p>
           </div>
           {reflectionSaved && (
-            <span style={{ fontSize: '0.78rem', color: 'var(--lime-primary)', fontWeight: 700 }}>
+            <span style={{ fontSize: '0.78rem', color: 'var(--accent-text)', fontWeight: 700 }}>
               ✓ Saved!
             </span>
           )}

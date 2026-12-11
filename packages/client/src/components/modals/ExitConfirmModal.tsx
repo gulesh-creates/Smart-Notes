@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { IconClose, IconSync } from '../icons/Icons';
+import { IconClose, IconPower, IconSync } from '../icons/Icons';
 
 export interface ExitConfirmModalProps {
   isOpen: boolean;
@@ -24,13 +24,11 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
       return;
     }
 
-    // 1. Electron environment
     if ((window as any).electronAPI?.quitApp) {
       (window as any).electronAPI.quitApp();
       return;
     }
 
-    // 2. Web / PWA environment
     try {
       window.close();
       setCloseAttempted(true);
@@ -45,9 +43,9 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
       style={{
         position: 'fixed',
         inset: 0,
-        background: 'rgba(18, 36, 26, 0.65)',
+        background: 'var(--bg-backdrop)',
         backdropFilter: 'blur(6px)',
-        zIndex: 2000,
+        zIndex: 2600,
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -55,84 +53,77 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
       }}
       onClick={onClose}
     >
-      <div
-        className="modal-card"
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="exit-modal-title"
+        className="modal-card modal-shadow"
         style={{
           background: 'var(--bg-surface)',
-          border: '1px solid var(--border-medium)',
+          border: '1px solid var(--border-subtle)',
           borderRadius: 'var(--radius-card)',
           width: '100%',
           maxWidth: '440px',
-          boxShadow: 'var(--shadow-lg)',
           overflow: 'hidden',
           display: 'flex',
           flexDirection: 'column'
         }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div
-          style={{
-            padding: '16px 20px',
-            borderBottom: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between'
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                padding: '6px',
-                borderRadius: '8px',
-                background: 'rgba(239, 68, 68, 0.12)',
-                color: '#ef4444'
-              }}
-            >
-              <IconClose size={18} />
-            </span>
-            <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)' }}>
-              Exit Smart Notes?
-            </h3>
+        <div style={{ padding: '22px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '12px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+              <div
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: cloudSyncState === 'pending' ? 'var(--warning-bg)' : 'var(--synced-bg)',
+                  color: cloudSyncState === 'pending' ? 'var(--warning-text)' : 'var(--synced-text)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0
+                }}
+              >
+                <IconPower size={19} />
+              </div>
+              <div>
+                <h2 id="exit-modal-title" style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                  Quit Smart Notes?
+                </h2>
+                <p style={{ margin: '3px 0 0 0', fontSize: '0.8rem', color: 'var(--text-secondary)', lineHeight: 1.45 }}>
+                  {cloudSyncState === 'pending'
+                    ? 'Cloud sync is still flushing recent edits...'
+                    : cloudSyncState === 'offline'
+                      ? 'All local changes and tracker logs are saved on this device.'
+                      : 'All local changes and consistency logs are synced to cloud.'}
+                </p>
+              </div>
+            </div>
+            <button type="button" className="btn btn-ghost btn-icon btn-sm" onClick={onClose} aria-label="Close">
+              <IconClose size={16} />
+            </button>
           </div>
-          <button
-            type="button"
-            className="btn btn-icon btn-sm"
-            onClick={onClose}
-            aria-label="Close Modal"
-          >
-            <IconClose size={16} />
-          </button>
-        </div>
-
-        {/* Content */}
-        <div style={{ padding: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
-          <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.5 }}>
-            Are you sure you want to exit <strong>Smart Notes</strong>?
-          </p>
 
           <div
             style={{
-              padding: '12px 14px',
+              padding: '10px 14px',
               borderRadius: 'var(--radius-md)',
               background: 'var(--bg-surface-elevated)',
               border: '1px solid var(--border-subtle)',
               display: 'flex',
               alignItems: 'center',
-              gap: '10px',
-              fontSize: '0.84rem'
+              gap: '8px',
+              fontSize: '0.78rem',
+              color: 'var(--text-secondary)'
             }}
           >
-            <span style={{ display: 'flex', color: cloudSyncState === 'pending' ? 'var(--warning, #f59e0b)' : 'var(--lime-primary)' }}>
-              <IconSync size={16} />
-            </span>
-            <span style={{ color: 'var(--text-secondary)', lineHeight: 1.4 }}>
+            <IconSync size={14} color={cloudSyncState === 'pending' ? 'var(--warning)' : 'var(--synced)'} />
+            <span>
               {cloudSyncState === 'pending'
-                ? 'Cloud sync is in progress... You may wait a brief moment to ensure complete cloud synchronization.'
-                : cloudSyncState === 'offline'
-                ? 'Offline mode active: All your notes and consistency tracker data are safely saved locally on this device.'
-                : 'All your notes, folders, and consistency tracker data are securely synced to the cloud.'}
+                ? 'Wait a moment if you want cloud confirmation before closing.'
+                : 'IndexedDB vault clean · Safe to close anytime.'}
             </span>
           </div>
 
@@ -141,55 +132,26 @@ export const ExitConfirmModal: React.FC<ExitConfirmModalProps> = ({
               style={{
                 padding: '10px 12px',
                 borderRadius: 'var(--radius-sm)',
-                background: 'rgba(159, 232, 112, 0.15)',
-                border: '1px solid var(--lime-primary)',
-                color: 'var(--text-main)',
-                fontSize: '0.82rem',
-                lineHeight: 1.4
+                background: 'var(--accent-soft-bg)',
+                border: '1px solid var(--accent-soft-border)',
+                color: 'var(--accent-text)',
+                fontSize: '0.78rem'
               }}
             >
-              Smart Notes is ready to close. You can now safely close this browser window or tab.
+              Browser security prevented auto-closing the tab. You can safely close this tab now.
             </div>
           )}
-        </div>
 
-        {/* Footer */}
-        <div
-          style={{
-            padding: '14px 20px',
-            borderTop: '1px solid var(--border-subtle)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'flex-end',
-            gap: '10px',
-            background: 'var(--bg-canvas)'
-          }}
-        >
-          <button
-            type="button"
-            className="btn btn-secondary btn-sm"
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            className="btn btn-sm"
-            style={{
-              background: '#ef4444',
-              color: '#ffffff',
-              border: 'none',
-              fontWeight: 600,
-              padding: '8px 16px',
-              borderRadius: 'var(--radius-sm)',
-              cursor: 'pointer'
-            }}
-            onClick={handleExit}
-          >
-            Exit Application
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', gap: '8px', paddingTop: '4px' }}>
+            <button type="button" className="btn btn-sm" onClick={onClose} style={{ minHeight: '36px', padding: '0 16px' }}>
+              Stay
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleExit} style={{ minHeight: '36px', padding: '0 18px' }}>
+              Quit App
+            </button>
+          </div>
         </div>
-      </div>
+      </section>
     </div>
   );
 };
